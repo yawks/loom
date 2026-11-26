@@ -36,7 +36,7 @@ import { isStructuredAdaptiveCardAttachment, StructuredAdaptiveCard } from "./St
 import { StructuredEventCard } from "./StructuredEventCard";
 import { isStructuredEventCardAttachment } from "../lib/structuredEventCard";
 
-import { dataUrlToBytes } from "@/lib/attachmentData";
+import { dataUrlToBlob, dataUrlToBytes } from "@/lib/attachmentData";
 import { getOfficeFormat } from "@/lib/officeDocument";
 
 const DocumentPreview = lazy(() => import("./DocumentPreview"));
@@ -564,6 +564,52 @@ function MosaicImageAttachment({
   );
 }
 
+function VideoLoadingIndicator() {
+  const { t } = useTranslation();
+  return (
+    <span className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/30" role="status" aria-label={t("loading")}>
+      <Loader2 className="h-8 w-8 animate-spin text-white" aria-hidden="true" />
+    </span>
+  );
+}
+
+function AttachmentVideo({ src, ...props }: React.VideoHTMLAttributes<HTMLVideoElement> & { src: string }) {
+  const [loading, setLoading] = useState(true);
+  const [media, setMedia] = useState<{ source: string; url: string } | null>(null);
+
+  useEffect(() => {
+    setLoading(true);
+    if (!src.startsWith("data:")) return;
+    try {
+      const url = URL.createObjectURL(dataUrlToBlob(src));
+      setMedia({ source: src, url });
+      return () => URL.revokeObjectURL(url);
+    } catch {
+      setLoading(false);
+      console.error("Failed to decode video attachment");
+    }
+  }, [src]);
+
+  const url = src.startsWith("data:") ? (media?.source === src ? media.url : undefined) : src;
+  return (
+    <>
+      <video
+        {...props}
+        src={url}
+        onLoadedMetadata={(event) => {
+          if (props.preload === "metadata") setLoading(false);
+          props.onLoadedMetadata?.(event);
+        }}
+        onCanPlay={(event) => { setLoading(false); props.onCanPlay?.(event); }}
+        onWaiting={(event) => { setLoading(true); props.onWaiting?.(event); }}
+        onPlaying={(event) => { setLoading(false); props.onPlaying?.(event); }}
+        onError={(event) => { setLoading(false); props.onError?.(event); }}
+      />
+      {loading && <VideoLoadingIndicator />}
+    </>
+  );
+}
+
 function VisibleVideoAttachment({
   attachment,
   onPlay,
@@ -573,6 +619,7 @@ function VisibleVideoAttachment({
   onPlay: (preloadedData?: string) => void;
   onDownload: () => void;
 }) {
+  const { t } = useTranslation();
   const elementRef = useRef<HTMLDivElement>(null);
   const [isVisible, setIsVisible] = useState(false);
   const [videoData, setVideoData] = useState<string | null>(null);
@@ -621,9 +668,7 @@ function VisibleVideoAttachment({
         if (active) setVideoData(data);
       } catch (error) {
         console.warn(`[MessageAttachments] Failed to load video ${attachment.url}:`, error);
-        if (active && !attachment.thumbnail) {
-          setFailed(true);
-        }
+        if (active) setFailed(true);
       }
     };
 
@@ -646,9 +691,10 @@ function VisibleVideoAttachment({
         className="w-full h-full flex items-center justify-center relative overflow-hidden"
         onClick={() => onPlay(videoData || undefined)}
         aria-label={`Lire ${attachment.fileName}`}
+        disabled={isVisible && !videoData && !failed}
       >
         {videoData ? (
-          <video
+          <AttachmentVideo
             src={videoData}
             muted
             playsInline
@@ -691,7 +737,9 @@ function VisibleVideoAttachment({
 
         <div className="absolute inset-0 flex items-center justify-center">
           <div className="bg-black/40 rounded-full p-3 hover:bg-black/60 transition-colors">
-            <Play className="h-8 w-8 text-white fill-white" />
+            {isVisible && !videoData && !failed
+              ? <Loader2 className="h-8 w-8 animate-spin text-white" role="status" aria-label={t("loading")} />
+              : <Play className="h-8 w-8 text-white fill-white" />}
           </div>
         </div>
       </button>
@@ -722,10 +770,12 @@ function MosaicVideoAttachment({
   onPlay: (preloadedData?: string) => void;
   className?: string;
 }) {
+  const { t } = useTranslation();
   const elementRef = useRef<HTMLButtonElement>(null);
   const [isVisible, setIsVisible] = useState(false);
   const [thumbnailData, setThumbnailData] = useState<string | null>(null);
   const [videoPreviewData, setVideoPreviewData] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     const element = elementRef.current;
@@ -747,6 +797,7 @@ function MosaicVideoAttachment({
       return () => window.clearTimeout(releaseTimer);
     }
     let active = true;
+    setLoading(true);
     if (attachment.thumbnail) {
       GetAttachmentData(attachment.thumbnail)
         .then((data) => { if (active) setThumbnailData(data); })
@@ -754,7 +805,8 @@ function MosaicVideoAttachment({
     }
     GetAttachmentData(attachment.url)
       .then((data) => { if (active) setVideoPreviewData(data); })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [attachment.thumbnail, attachment.url, isVisible]);
 
@@ -764,10 +816,11 @@ function MosaicVideoAttachment({
       type="button"
       className={`message-attachment__mosaic-video relative min-h-0 overflow-hidden bg-black ${className || ""}`}
       onClick={() => onPlay(videoPreviewData || undefined)}
+      disabled={loading && !videoPreviewData}
       aria-label={`Lire ${attachment.fileName}`}
     >
       {videoPreviewData ? (
-        <video
+        <AttachmentVideo
           src={videoPreviewData}
           muted
           playsInline
@@ -786,7 +839,9 @@ function MosaicVideoAttachment({
         <Video className="absolute left-1/2 top-1/2 h-10 w-10 -translate-x-1/2 -translate-y-1/2 text-white/60" />
       )}
       <span className="absolute left-1/2 top-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white shadow-lg">
-        <Play className="h-7 w-7 fill-white" />
+        {loading && !videoPreviewData
+          ? <Loader2 className="h-7 w-7 animate-spin" role="status" aria-label={t("loading")} />
+          : <Play className="h-7 w-7 fill-white" />}
       </span>
     </button>
   );
@@ -1609,7 +1664,7 @@ export function MessageAttachments({
           </div>
           {selectedVideo && (
             <div className="relative">
-              <video
+              <AttachmentVideo
                 autoPlay
                 controls
                 className={`w-full object-contain ${galleryActions || galleryReactions ? "max-h-[calc(100vh-110px)]" : "max-h-[90vh]"}`}
@@ -1617,7 +1672,7 @@ export function MessageAttachments({
                 onEnded={() => { if (selectedImageIndex === null) setSelectedVideo(null); }}
               >
                 <track kind="captions" />
-              </video>
+              </AttachmentVideo>
               {selectedImageIndex !== null && visualMediaAttachments.length > 1 && (
                 <>
                   <button

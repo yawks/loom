@@ -244,14 +244,6 @@ export function useFileUpload(conversationId: string, showToast?: (message: stri
       });
 
       try {
-        const maxSize = 64 * 1024 * 1024;
-        if (file.size > maxSize) {
-          const errorMsg = `File ${file.name} is too large (${(file.size / 1024 / 1024).toFixed(2)}MB). Maximum size is 64MB.`;
-          console.error(errorMsg);
-          showToast?.(errorMsg, "error");
-          continue;
-        }
-
         const fileWithPath = file as File & FileWithPath;
         let filePath: string | undefined;
 
