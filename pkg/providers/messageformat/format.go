@@ -27,7 +27,7 @@ var (
 
 // Slack returns Slack mrkdwn, retaining nested lists as visible bullet text.
 func Slack(markdown string) string {
-	out := stripCanonicalStyles(markdown)
+	out := stripCanonicalStyles(RemoteImagesAsLinks(markdown))
 	prefix := "LOOMSLACKCODETOKEN"
 	for strings.Contains(out, prefix) {
 		prefix += "X"
@@ -56,7 +56,7 @@ var slackBulletPattern = regexp.MustCompile(`(?m)^([ \t]*)[-+*][ \t]+`)
 
 // WhatsApp returns the lightweight formatting syntax accepted by WhatsApp.
 func WhatsApp(markdown string) string {
-	out := stripCanonicalStyles(markdown)
+	out := stripCanonicalStyles(RemoteImagesAsLinks(markdown))
 	out = linkPattern.ReplaceAllString(out, `$1 ($2)`)
 	out = underlinePattern.ReplaceAllString(out, `_${1}_`)
 	out = italicPattern.ReplaceAllString(out, `${1}_${2}_`)
@@ -69,7 +69,7 @@ func WhatsApp(markdown string) string {
 func GoogleChat(markdown string) string {
 	// Google Chat's MARKUP_SYNTAX_MARKDOWN accepts Loom's canonical Markdown
 	// directly. Drop only Loom extensions that Google Chat cannot represent.
-	out := stripCanonicalStyles(markdown)
+	out := stripCanonicalStyles(RemoteImagesAsLinks(markdown))
 	out = underlinePattern.ReplaceAllString(out, `$1`)
 	return out
 }
@@ -77,7 +77,7 @@ func GoogleChat(markdown string) string {
 // PlainText degrades formatting to readable ASCII for providers without rich
 // text support. Unsupported underline and strike remain visible as _x_ / ~x~.
 func PlainText(markdown string) string {
-	out := stripCanonicalStyles(markdown)
+	out := stripCanonicalStyles(RemoteImagesAsLinks(markdown))
 	out = linkPattern.ReplaceAllString(out, `$1 ($2)`)
 	out = underlinePattern.ReplaceAllString(out, `_${1}_`)
 	out = italicPattern.ReplaceAllString(out, `${1}${2}`)
@@ -110,6 +110,9 @@ func TeamsHTML(markdown string) string {
 	markdown = inlineCodePattern.ReplaceAllStringFunc(markdown, func(match string) string {
 		parts := inlineCodePattern.FindStringSubmatch(match)
 		return protect("<code>" + html.EscapeString(parts[1]) + "</code>")
+	})
+	markdown = imagePattern.ReplaceAllStringFunc(markdown, func(match string) string {
+		return protect(teamsRemoteImage(match))
 	})
 	markdown = protectTeamsTables(markdown, protect)
 	markdown = teamsLinkPattern.ReplaceAllStringFunc(markdown, func(match string) string {

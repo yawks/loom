@@ -35,6 +35,8 @@ interface AppState {
   setFontSize: (fontSize: number) => void;
   speechTranscriptionLocale: string;
   setSpeechTranscriptionLocale: (locale: string) => void;
+  gifApiKey: string;
+  setGifApiKey: (key: string) => void;
   composerMode: ComposerMode;
   setComposerMode: (mode: ComposerMode) => void;
   selectedAvatarUrl: string | null;
@@ -156,6 +158,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   setSpeechTranscriptionLocale: (speechTranscriptionLocale) => {
     set({ speechTranscriptionLocale });
     saveToStorage("speechTranscriptionLocale", speechTranscriptionLocale);
+  },
+  gifApiKey: loadFromStorage<string>("gifApiKey", ""),
+  setGifApiKey: (key) => {
+    const gifApiKey = key.trim();
+    set({ gifApiKey });
+    saveToStorage("gifApiKey", gifApiKey);
   },
   composerMode: loadFromStorage<ComposerMode>("composerMode", "wysiwyg"),
   setComposerMode: (composerMode) => {

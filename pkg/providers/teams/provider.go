@@ -1520,6 +1520,7 @@ func isTeamsMeetingMetadata(content string) bool {
 
 func (p *Provider) toModelMessage(client *msteams.Client, remote msteams.Message, conversationID string) models.Message {
 	conversationID = core.BuildConvID(p.instance, core.StripConvID(conversationID))
+	remote.Content = teamsRemoteGIFMarkdown(remote.Content)
 	if isTeamsMeetingMetadata(remote.Content) {
 		remote.Content, remote.MessageType, remote.CallLog = "", "ThreadActivity/CallStarted", nil
 		message := p.toCallModelMessage(client, remote, conversationID)

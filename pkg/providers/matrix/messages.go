@@ -12,6 +12,7 @@ import (
 	"Loom/pkg/core"
 	"Loom/pkg/db"
 	"Loom/pkg/models"
+	"Loom/pkg/providers/messageformat"
 )
 
 type matrixEvent struct {
@@ -185,7 +186,7 @@ func (p *Provider) sendMessage(roomID, text string, file *core.Attachment, threa
 }
 
 func (p *Provider) sendMessageWithMentions(roomID, text string, file *core.Attachment, threadID, quotedID *string, mentions []core.Mention) (*models.Message, error) {
-	content := map[string]any{"msgtype": "m.text", "body": text}
+	content := map[string]any{"msgtype": "m.text", "body": messageformat.RemoteImagesAsLinks(text)}
 	if len(mentions) > 0 {
 		userIDs := make([]string, 0, len(mentions))
 		for _, mention := range mentions {
@@ -210,7 +211,7 @@ func (p *Provider) sendMessageWithMentions(roomID, text string, file *core.Attac
 		}
 		content = map[string]any{"msgtype": msgType, "body": file.FileName, "filename": file.FileName, "url": mxc, "info": map[string]any{"mimetype": file.MimeType, "size": file.FileSize}}
 		if text != "" {
-			content["body"] = text
+			content["body"] = messageformat.RemoteImagesAsLinks(text)
 		}
 	}
 	var relation map[string]any
@@ -340,7 +341,8 @@ func (p *Provider) upload(file *core.Attachment) (string, error) {
 }
 
 func (p *Provider) EditMessage(c, id, text string) (*models.Message, error) {
-	content := map[string]any{"msgtype": "m.text", "body": "* " + text, "m.new_content": map[string]any{"msgtype": "m.text", "body": text}, "m.relates_to": map[string]any{"rel_type": "m.replace", "event_id": id}}
+	wireText := messageformat.RemoteImagesAsLinks(text)
+	content := map[string]any{"msgtype": "m.text", "body": "* " + wireText, "m.new_content": map[string]any{"msgtype": "m.text", "body": wireText}, "m.relates_to": map[string]any{"rel_type": "m.replace", "event_id": id}}
 	var out struct {
 		EventID string `json:"event_id"`
 	}

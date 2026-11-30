@@ -23,6 +23,8 @@ import { useAppStore } from "@/lib/store";
 import { useTranslation } from "react-i18next";
 import { orderCustomEmojis, prepareEmojiSuggestions, recordCustomEmojiUsage, recordStandardEmojiUsage } from "@/lib/emojiUsage";
 import { RichTextComposer, type RichTextComposerHandle } from "./RichTextComposer";
+import { GifPicker } from "./GifPicker";
+import { gifAltText, gifMarkdown } from "@/lib/gifLibrary";
 
 interface ChatInputProps {
   onFileUploadRequest?: (files: File[], filePaths?: string[]) => void;
@@ -191,6 +193,7 @@ export function ChatInput({ onFileUploadRequest, replyingToMessage, onCancelRepl
   const { t, i18n } = useTranslation();
   const { toasts, showToast, closeToast } = useToast();
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
+  const [pickerMode, setPickerMode] = useState<"emoji" | "gif">("emoji");
   const [isScheduledMessagesOpen, setIsScheduledMessagesOpen] = useState(false);
   const [isScheduleMenuOpen, setIsScheduleMenuOpen] = useState(false);
   const [isFormattingToolbarOpen, setIsFormattingToolbarOpen] = useState(false);
@@ -1303,7 +1306,10 @@ export function ChatInput({ onFileUploadRequest, replyingToMessage, onCancelRepl
             onChange={handleFileSelect}
           />
 
-          <Popover open={isEmojiPickerOpen} onOpenChange={setIsEmojiPickerOpen}>
+          <Popover open={isEmojiPickerOpen} onOpenChange={(open) => {
+            setIsEmojiPickerOpen(open);
+            if (!open) setPickerMode("emoji");
+          }}>
             <PopoverTrigger asChild>
               <Button
                 variant="ghost"
@@ -1315,16 +1321,40 @@ export function ChatInput({ onFileUploadRequest, replyingToMessage, onCancelRepl
               </Button>
             </PopoverTrigger>
             <PopoverContent className="w-auto p-0 border-0" align="start">
-              <Suspense fallback={<div className="w-[352px] h-[435px]" />}>
-                <EmojiPicker
-                  onEmojiClick={handleEmojiClick}
-                  customEmojis={customEmojis}
-                  theme={(theme === "dark" ? "dark" : "light") as Theme}
-                  width={352}
-                  height={435}
-                  lazyLoadEmojis
-                />
-              </Suspense>
+              <div className="flex gap-1 border-b p-1" role="group" aria-label={t("picker_content")}>
+                <Button variant={pickerMode === "emoji" ? "secondary" : "ghost"} size="sm" aria-pressed={pickerMode === "emoji"} onClick={() => setPickerMode("emoji")}>
+                  {t("picker_emojis")}
+                </Button>
+                <Button variant={pickerMode === "gif" ? "secondary" : "ghost"} size="sm" aria-pressed={pickerMode === "gif"} onClick={() => setPickerMode("gif")}>
+                  GIF
+                </Button>
+              </div>
+              {pickerMode === "gif" ? (
+                <GifPicker key={draftStorageKey} onSelect={(gif) => {
+                  setIsEmojiPickerOpen(false);
+                  setPickerMode("emoji");
+                  if (composerMode === "wysiwyg") {
+                    richComposerRef.current?.insertRemoteImage(gif.url, gifAltText(gif));
+                  } else {
+                    const nextMessage = [message, gifMarkdown(gif)].filter(Boolean).join("\n\n");
+                    setMessage(nextMessage);
+                    saveDraftImmediately(draftStorageKey, nextMessage);
+                    setTimeout(adjustTextareaHeight, 0);
+                  }
+                  updateTypingState(true);
+                }} />
+              ) : (
+                <Suspense fallback={<div className="w-[352px] h-[435px]" />}>
+                  <EmojiPicker
+                    onEmojiClick={handleEmojiClick}
+                    customEmojis={customEmojis}
+                    theme={(theme === "dark" ? "dark" : "light") as Theme}
+                    width={352}
+                    height={435}
+                    lazyLoadEmojis
+                  />
+                </Suspense>
+              )}
             </PopoverContent>
           </Popover>
 

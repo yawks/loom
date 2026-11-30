@@ -3,6 +3,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "@tiptap/markdown";
 import Link from "@tiptap/extension-link";
 import Underline from "@tiptap/extension-underline";
+import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import { BackgroundColor, Color, FontSize, TextStyle } from "@tiptap/extension-text-style";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
@@ -52,6 +53,7 @@ const CanonicalTextStyle = TextStyle.extend({
 export interface RichTextComposerHandle {
   focus: (position?: "end") => void;
   insertText: (text: string) => void;
+  insertRemoteImage: (url: string, alt: string) => void;
   replaceTextBeforeCursor: (length: number, text: string) => void;
   hasSelection: () => boolean;
   isAtStart: () => boolean;
@@ -137,6 +139,7 @@ export const RichTextComposer = forwardRef<RichTextComposerHandle, RichTextCompo
       ...(features.has("background_color") ? [BackgroundColor] : []),
       ...(features.has("font_size") ? [FontSize] : []),
       Markdown.configure({ markedOptions: { gfm: true, breaks: true } }),
+      Image.configure({ HTMLAttributes: { class: "max-h-48 max-w-full object-contain", referrerpolicy: "no-referrer" } }),
     ],
     content: canonicalToEditorMarkdown(value),
     contentType: "markdown",
@@ -202,6 +205,7 @@ export const RichTextComposer = forwardRef<RichTextComposerHandle, RichTextCompo
   useImperativeHandle(ref, () => ({
     focus: (position) => editor?.commands.focus(position),
     insertText: (text) => { editor?.chain().focus().insertContent(text).run(); },
+    insertRemoteImage: (src, alt) => { editor?.chain().focus().setImage({ src, alt }).run(); },
     replaceTextBeforeCursor: (length, text) => {
       if (!editor) return;
       const to = editor.state.selection.from;

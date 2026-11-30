@@ -232,7 +232,7 @@ function buildComponents(isFromMe: boolean, preview: boolean, isInline: boolean,
       // large blank area in compact lists. Preserve useful alternative text,
       // but never render the media itself in preview mode.
       if (preview) return alt ? <span>{alt}</span> : null;
-      return <img src={src} alt={alt ?? ""} {...props} />;
+      return <img src={src} alt={alt ?? ""} {...props} loading="lazy" referrerPolicy="no-referrer" className="max-h-80 max-w-full rounded object-contain" />;
     },
     p: ({ className, ...props }) => (
       isInline

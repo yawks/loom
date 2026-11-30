@@ -4,6 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { GifSettings } from "@/components/GifSettings";
 import { ProviderSettings } from "@/components/ProvidersModal";
 import { NotificationSettings } from "@/components/NotificationSettings";
 import { Slider } from "@/components/ui/slider";
@@ -169,6 +170,8 @@ export function SettingsModal({
             </div>
           ) : activeSection === "notifications" ? <NotificationSettings /> : (
           <div className="space-y-6 overflow-y-auto flex-1 min-h-0 scroll-area p-6">
+          <GifSettings />
+          <div className="border-t" />
           <div className="space-y-3">
             <div className="text-sm font-semibold">
               {t("message_layout")}

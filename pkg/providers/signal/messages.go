@@ -3,6 +3,7 @@ package signal
 import (
 	"Loom/pkg/core"
 	"Loom/pkg/models"
+	"Loom/pkg/providers/messageformat"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -63,7 +64,7 @@ func (p *Provider) sendData(conversationID string, dm *signalpb.DataMessage) (*m
 }
 
 func (p *Provider) SendMessage(c, text string, file *core.Attachment, thread *string) (*models.Message, error) {
-	dm := &signalpb.DataMessage{Body: proto.String(text)}
+	dm := &signalpb.DataMessage{Body: proto.String(messageformat.RemoteImagesAsLinks(text))}
 	if file != nil {
 		p.mu.RLock()
 		client := p.client
@@ -83,7 +84,7 @@ func (p *Provider) SendFile(c string, file *core.Attachment, t *string) (*models
 }
 func (p *Provider) SendReply(c, text, q string) (*models.Message, error) {
 	ts, _ := messageTimestamp(q)
-	return p.sendData(c, &signalpb.DataMessage{Body: proto.String(text), Quote: &signalpb.DataMessage_Quote{Id: proto.Uint64(ts)}})
+	return p.sendData(c, &signalpb.DataMessage{Body: proto.String(messageformat.RemoteImagesAsLinks(text)), Quote: &signalpb.DataMessage_Quote{Id: proto.Uint64(ts)}})
 }
 func (p *Provider) SendThreadReply(c, text, thread, q string) (*models.Message, error) {
 	return p.SendReply(c, text, q)
@@ -137,7 +138,7 @@ func (p *Provider) EditMessage(c, id, text string) (*models.Message, error) {
 		return nil, err
 	}
 	now := uint64(time.Now().UnixMilli())
-	content := signalmeow.WrapEditMessage(&signalpb.EditMessage{TargetSentTimestamp: proto.Uint64(ts), DataMessage: &signalpb.DataMessage{Timestamp: proto.Uint64(now), Body: proto.String(text)}})
+	content := signalmeow.WrapEditMessage(&signalpb.EditMessage{TargetSentTimestamp: proto.Uint64(ts), DataMessage: &signalpb.DataMessage{Timestamp: proto.Uint64(now), Body: proto.String(messageformat.RemoteImagesAsLinks(text))}})
 	result := client.SendMessage(context.Background(), recipient, content)
 	if result.Error != nil {
 		return nil, result.Error

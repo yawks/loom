@@ -2,10 +2,28 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { MarkdownManager } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
+import Image from "@tiptap/extension-image";
+import { gifAltText, gifMarkdown } from "../src/lib/gifLibrary.ts";
 import { composerInputMarkdown, composerMarkdown } from "../src/lib/composerMarkdown.ts";
 
 const manager = new MarkdownManager({ extensions: [StarterKit] });
 const serialize = manager.serialize.bind(manager);
+
+test("remote GIF survives rich composer serialization and draft restoration", () => {
+  const images = new MarkdownManager({ extensions: [StarterKit, Image] });
+  const gif = { id: "test", title: "Happy [cat]", url: "https://media.giphy.com/id/giphy.gif?cid=abc&rid=giphy.gif", previewUrl: "" };
+  const doc = { type: "doc", content: [
+    { type: "paragraph", content: [{ type: "text", text: "Hello" }] },
+    { type: "image", attrs: { src: gif.url, alt: gifAltText(gif) } },
+  ] };
+  const markdown = composerMarkdown(doc, images.serialize.bind(images));
+  assert.ok(markdown.includes("![Happy  cat]("));
+  const restored = images.parse(composerInputMarkdown(markdown));
+  const image = restored.content?.find((node) => node.type === "image");
+  assert.equal(image?.attrs?.src, gif.url);
+  const fromMarkdownMode = images.parse(gifMarkdown(gif));
+  assert.equal(fromMarkdownMode.content?.[0].attrs?.src, gif.url);
+});
 
 test("loading a draft preserves canonical blank lines and fenced code", () => {
   for (const count of [2, 3, 4, 5]) {
