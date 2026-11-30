@@ -1,4 +1,4 @@
-import { GetContactExchangeStats, GetContactProfile } from "../../wailsjs/go/main/App";
+import { GetContactExchangeStats, GetContactProfile, GetGroupDetails } from "../../wailsjs/go/main/App";
 import { Activity, AtSign, BriefcaseBusiness, Building2, CalendarDays, Clock3, MapPin, MessageCircle, Paperclip, Phone, SmilePlus } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useQuery } from "@tanstack/react-query";
@@ -109,6 +109,8 @@ function PresenceBadge({
 
 export function ContactProfileDialog({ conversationId, participant, onClose }: ContactProfileDialogProps) {
   const { t, i18n } = useTranslation();
+  const isGroupProfile = participant?.isGroup === true;
+  const participantID = isGroupProfile ? "" : participant?.userId;
   const liveLastSeen = usePresenceStore((state) => participant?.userId
     ? state.lastSeenMap[participant.userId]
     : undefined);
@@ -116,26 +118,33 @@ export function ContactProfileDialog({ conversationId, participant, onClose }: C
   const profileQuery = useQuery<models.ContactProfile>({
     queryKey: ["contact-profile", conversationId, participant?.userId],
     queryFn: () => GetContactProfile(conversationId, participant!.userId),
-    enabled,
+    enabled: enabled && !isGroupProfile,
     staleTime: 10 * 60 * 1000,
   });
+  const groupQuery = useQuery<models.GroupDetails>({
+    queryKey: ["group-details", conversationId],
+    queryFn: () => GetGroupDetails(conversationId),
+    enabled: enabled && isGroupProfile,
+    staleTime: 15_000,
+  });
   const statsQuery = useQuery<models.ContactExchangeStats>({
-    queryKey: ["contact-exchange-stats", conversationId, participant?.userId],
-    queryFn: () => GetContactExchangeStats(conversationId, participant!.userId),
+    queryKey: ["contact-exchange-stats", conversationId, participantID],
+    queryFn: () => GetContactExchangeStats(conversationId, participantID!),
     enabled,
     staleTime: 5 * 60 * 1000,
   });
 
-  const profile = profileQuery.data;
+  const profile = isGroupProfile ? undefined : profileQuery.data;
+  const group = isGroupProfile ? groupQuery.data : undefined;
   const stats = statsQuery.data;
-  const name = profile?.displayName || participant?.displayName || "";
-  const avatar = profile?.avatarUrl || participant?.avatarUrl;
+  const name = group?.name || profile?.displayName || participant?.displayName || "";
+  const avatar = group?.avatarUrl || profile?.avatarUrl || participant?.avatarUrl;
   const lastSeen = liveLastSeen ? new Date(liveLastSeen * 1000) : profile?.lastSeen;
   return (
     <Dialog open={participant !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="sr-only">{t("contact_profile.title")}</DialogTitle>
+          <DialogTitle className="sr-only">{t(isGroupProfile ? "contact_profile.group_title" : "contact_profile.title")}</DialogTitle>
         </DialogHeader>
         {participant && (
           <div className="space-y-6">
@@ -163,7 +172,7 @@ export function ContactProfileDialog({ conversationId, participant, onClose }: C
                   </Avatar>
                 </DialogContent>
               </Dialog>
-              {!participant.isSelf && (
+              {!isGroupProfile && !participant.isSelf && (
                 <PresenceBadge
                   presence={participant.status || profile?.presence}
                   statusText={profile?.statusText}
@@ -178,7 +187,13 @@ export function ContactProfileDialog({ conversationId, participant, onClose }: C
               )}
             </div>
 
-            {profileQuery.isLoading ? (
+            {isGroupProfile && group?.description && (
+              <div className="space-y-1">
+                <h3 className="text-sm font-semibold text-muted-foreground">{t("group_description")}</h3>
+                <p className="whitespace-pre-wrap break-words text-sm">{group.description}</p>
+              </div>
+            )}
+            {!isGroupProfile && (profileQuery.isLoading ? (
               <div className="grid grid-cols-2 gap-3"><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
             ) : profile && (
               <div className="grid gap-4 sm:grid-cols-2">
@@ -190,7 +205,7 @@ export function ContactProfileDialog({ conversationId, participant, onClose }: C
                 <InfoRow icon={<Clock3 className="h-4 w-4" />} label={t("contact_profile.last_seen")} value={lastSeen ? formatDate(lastSeen, i18n.language) : ""} />
                 <InfoRow icon={<Activity className="h-4 w-4" />} label={t("contact_profile.activity")} value={profile.providerFields?.activity} />
               </div>
-            )}
+            ))}
 
             <div>
               <h3 className="mb-3 text-sm font-semibold text-muted-foreground">{t("contact_profile.exchanges")}</h3>
@@ -204,19 +219,19 @@ export function ContactProfileDialog({ conversationId, participant, onClose }: C
                 <>
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <Stat label={t("contact_profile.total_messages")} value={stats.totalMessages} />
-                    {!stats.isGroup && <Stat label={t("contact_profile.sent")} value={stats.sentMessages} />}
-                    <Stat label={stats.isGroup ? t("contact_profile.participant_messages") : t("contact_profile.received")} value={stats.receivedMessages} />
+                    {(isGroupProfile || !stats.isGroup) && <Stat label={t("contact_profile.sent")} value={stats.sentMessages} />}
+                    <Stat label={stats.isGroup && !isGroupProfile ? t("contact_profile.participant_messages") : t("contact_profile.received")} value={stats.receivedMessages} />
                     <Stat label={t("contact_profile.active_days")} value={stats.activeDays} />
                     <Stat label={t("contact_profile.attachments")} value={stats.attachmentMessages} />
-                    <Stat label={t("contact_profile.reactions_given")} value={stats.reactionsGiven} />
-                    <Stat label={t("contact_profile.reactions_received")} value={stats.reactionsReceived} />
+                    <Stat label={t(isGroupProfile ? "contact_profile.group_reactions" : "contact_profile.reactions_given")} value={stats.reactionsGiven} />
+                    {!isGroupProfile && <Stat label={t("contact_profile.reactions_received")} value={stats.reactionsReceived} />}
                     <Stat label={t("contact_profile.calls")} value={stats.calls} />
                   </div>
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
                     <InfoRow icon={<CalendarDays className="h-4 w-4" />} label={t("contact_profile.first_exchange")} value={formatDate(stats.firstExchange, i18n.language)} />
                     <InfoRow icon={<MessageCircle className="h-4 w-4" />} label={t("contact_profile.last_exchange")} value={formatDate(stats.lastExchange, i18n.language)} />
-                    {!stats.isGroup && <InfoRow icon={<SmilePlus className="h-4 w-4" />} label={t("contact_profile.contact_response")} value={formatDuration(stats.medianContactResponseSecs, t)} />}
-                    {!stats.isGroup && <InfoRow icon={<Paperclip className="h-4 w-4" />} label={t("contact_profile.my_response")} value={formatDuration(stats.medianMyResponseSecs, t)} />}
+                    {!isGroupProfile && !stats.isGroup && <InfoRow icon={<SmilePlus className="h-4 w-4" />} label={t("contact_profile.contact_response")} value={formatDuration(stats.medianContactResponseSecs, t)} />}
+                    {!isGroupProfile && !stats.isGroup && <InfoRow icon={<Paperclip className="h-4 w-4" />} label={t("contact_profile.my_response")} value={formatDuration(stats.medianMyResponseSecs, t)} />}
                   </div>
                 </>
               )}

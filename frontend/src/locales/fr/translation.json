@@ -539,6 +539,8 @@
     "error": "Impossible de charger les statistiques."
   },
   "contact_profile": {
+    "group_title": "Profil du groupe",
+    "group_reactions": "Réactions dans le groupe",
     "title": "Profil du contact",
     "phone": "Téléphone",
     "email": "E-mail",

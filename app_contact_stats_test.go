@@ -65,7 +65,7 @@ func TestGetContactExchangeStatsExcludesUnjoinedGroupCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := database.AutoMigrate(&models.Conversation{}, &models.Message{}); err != nil {
+	if err := database.AutoMigrate(&models.Conversation{}, &models.Message{}, &models.Reaction{}); err != nil {
 		t.Fatal(err)
 	}
 	previousDB := db.DB
@@ -99,7 +99,7 @@ func TestGetContactExchangeStatsIncludesAcceptedTeamsCallLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := database.AutoMigrate(&models.MetaContact{}, &models.LinkedAccount{}, &models.Conversation{}, &models.Message{}, &models.ProviderConfiguration{}); err != nil {
+	if err := database.AutoMigrate(&models.MetaContact{}, &models.LinkedAccount{}, &models.Conversation{}, &models.Message{}, &models.Reaction{}, &models.ProviderConfiguration{}); err != nil {
 		t.Fatal(err)
 	}
 	previousDB := db.DB
@@ -144,5 +144,66 @@ func TestGetContactExchangeStatsIncludesAcceptedTeamsCallLog(t *testing.T) {
 	}
 	if len(dashboard.Instances) != 1 || dashboard.Instances[0].CallCount != 2 || dashboard.Instances[0].CallDurationSecs != 2700 {
 		t.Fatalf("accepted Teams call log was not counted in dashboard stats: %+v", dashboard.Instances)
+	}
+}
+
+func TestGetContactExchangeStatsWholeGroupAndParticipant(t *testing.T) {
+	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.AutoMigrate(&models.Conversation{}, &models.LinkedAccount{}, &models.Message{}, &models.Reaction{}); err != nil {
+		t.Fatal(err)
+	}
+	previousDB := db.DB
+	db.DB = database
+	t.Cleanup(func() { db.DB = previousDB })
+
+	conversation := models.Conversation{ProtocolConvID: "test::group", IsGroup: true}
+	if err := database.Create(&conversation).Error; err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	messages := []models.Message{
+		{ProtocolConvID: conversation.ProtocolConvID, ProtocolMsgID: "1", SenderID: "alice", Timestamp: base},
+		{ProtocolConvID: conversation.ProtocolConvID, ProtocolMsgID: "2", SenderID: "me", IsFromMe: true, Timestamp: base.Add(time.Minute), Attachments: `[{"type":"image"}]`},
+		{ProtocolConvID: conversation.ProtocolConvID, ProtocolMsgID: "3", SenderID: "bob", Timestamp: base.Add(24 * time.Hour)},
+		{ProtocolConvID: conversation.ProtocolConvID, ProtocolMsgID: "deleted", SenderID: "bob", Timestamp: base.Add(48 * time.Hour), IsDeleted: true},
+		{ProtocolConvID: "other::group", ProtocolMsgID: "foreign", SenderID: "alice", Timestamp: base},
+	}
+	if err := database.Create(&messages).Error; err != nil {
+		t.Fatal(err)
+	}
+	reactions := []models.Reaction{
+		{MessageID: messages[0].ID, UserID: "me", Emoji: "👍"},
+		{MessageID: messages[1].ID, UserID: "alice", Emoji: "👍"},
+		{MessageID: messages[3].ID, UserID: "me", Emoji: "👍"},
+		{MessageID: messages[4].ID, UserID: "alice", Emoji: "👍"},
+	}
+	if err := database.Create(&reactions).Error; err != nil {
+		t.Fatal(err)
+	}
+	stats, err := (&App{}).GetContactExchangeStats(conversation.ProtocolConvID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stats.IsGroup || stats.TotalMessages != 3 || stats.SentMessages != 1 || stats.ReceivedMessages != 2 ||
+		stats.ActiveDays != 2 || stats.AttachmentMessages != 1 || stats.ReactionsGiven != 2 {
+		t.Fatalf("unexpected group aggregates: %+v", stats)
+	}
+	if stats.FirstExchange == nil || !stats.FirstExchange.Equal(base) ||
+		stats.LastExchange == nil || !stats.LastExchange.Equal(base.Add(24*time.Hour)) {
+		t.Fatalf("unexpected group dates: %+v", stats)
+	}
+	if stats.MedianContactResponseSecs != nil || stats.MedianMyResponseSecs != nil {
+		t.Fatalf("group profile must not expose private response times: %+v", stats)
+	}
+	participant, err := (&App{}).GetContactExchangeStats(conversation.ProtocolConvID, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if participant.TotalMessages != 1 || participant.SentMessages != 0 || participant.ReceivedMessages != 1 ||
+		participant.ReactionsGiven != 1 || participant.ReactionsReceived != 1 {
+		t.Fatalf("group member profile must stay restricted to that member: %+v", participant)
 	}
 }

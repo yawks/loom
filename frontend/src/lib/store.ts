@@ -11,6 +11,7 @@ export interface ContactProfileTarget {
   avatarUrl?: string;
   status: string;
   isSelf?: boolean;
+  isGroup?: boolean;
 }
 
 interface AppState {

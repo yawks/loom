@@ -537,6 +537,8 @@
     "error": "Unable to load statistics."
   },
   "contact_profile": {
+    "group_title": "Group profile",
+    "group_reactions": "Group reactions",
     "title": "Contact profile",
     "phone": "Phone",
     "email": "Email",

@@ -250,10 +250,24 @@ export function ConversationDetailsView({
             <div className="space-y-4">
               <div className="flex justify-center">
                 <div className="relative">
-                  <Avatar className="h-24 w-24">
-                    <AvatarImage src={groupDetails?.avatarUrl || selectedAccount.avatarUrl} />
-                    <AvatarFallback>{(groupDetails?.name || selectedConversation.displayName).slice(0, 2).toUpperCase()}</AvatarFallback>
-                  </Avatar>
+                  <button
+                    type="button"
+                    className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={t(selectedAccount.isGroup ? "contact_profile.group_title" : "contact_profile.title")}
+                    onClick={() => setSelectedContactProfile({
+                      conversationId,
+                      userId: selectedAccount.isGroup ? "" : selectedAccount.userId,
+                      displayName: groupDetails?.name || selectedConversation.displayName,
+                      avatarUrl: groupDetails?.avatarUrl || selectedAccount.avatarUrl,
+                      status: selectedAccount.status || "offline",
+                      isGroup: selectedAccount.isGroup,
+                    })}
+                  >
+                    <Avatar className="h-24 w-24">
+                      <AvatarImage src={groupDetails?.avatarUrl || selectedAccount.avatarUrl} />
+                      <AvatarFallback>{(groupDetails?.name || selectedConversation.displayName).slice(0, 2).toUpperCase()}</AvatarFallback>
+                    </Avatar>
+                  </button>
                   {canEditPhoto && (
                     <Button size="icon" className="absolute -bottom-1 -right-1 rounded-full h-8 w-8" onClick={() => photoInputRef.current?.click()} disabled={savingGroupDetails}>
                       <Camera className="h-4 w-4" />

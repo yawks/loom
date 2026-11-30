@@ -103,7 +103,7 @@ export function MessageHeader({
     (account) => presenceMap[account.userId] === true
   );
   const status = accountStatus || (hasOnlinePresence ? "online" : null);
-  const profileAccount = linkedAccounts.find((account) => !account.isGroup) ?? linkedAccounts[0];
+  const profileAccount = selectedAccount;
 
   const { data: configuredProviders = [] } = useQuery({
     queryKey: ["configuredProviders"],
@@ -125,37 +125,38 @@ export function MessageHeader({
   return (
     <>
     <div className={cn("message-header p-4 border-b flex justify-between items-center shrink-0 transition-opacity duration-200", showThreads && "opacity-20")}>
-      <div className="message-header__identity flex items-center gap-3 min-w-0">
-        <button
-          type="button"
-          className="relative shrink-0"
-          disabled={isGroup || !profileAccount}
-          onClick={() => {
-            if (!profileAccount || isGroup) return;
-            setSelectedContactProfile({
-              conversationId,
-              userId: contactUserId || profileAccount.userId,
-              displayName,
-              avatarUrl,
-              status: status || "offline",
-            });
-          }}
-          aria-label={t("contact_profile.title")}
-        >
+      <button
+        className="message-header__identity flex items-center gap-3 min-w-0 text-left rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        type="button"
+        disabled={!profileAccount}
+        onClick={() => {
+          if (!profileAccount) return;
+          setSelectedContactProfile({
+            conversationId,
+            userId: isGroup ? "" : contactUserId || profileAccount.userId,
+            displayName,
+            avatarUrl,
+            status: status || "offline",
+            isGroup,
+          });
+        }}
+        aria-label={t(isGroup ? "contact_profile.group_title" : "contact_profile.title")}
+      >
+        <span className="relative shrink-0">
           <Avatar className="message-header__avatar h-9 w-9">
             <AvatarImage src={avatarUrl} alt={displayName} />
             <AvatarFallback>{displayName.substring(0, 2).toUpperCase()}</AvatarFallback>
           </Avatar>
           {!isGroup && !isTyping && status && (
             status === "meeting" ? (
-              <div
+              <span
                 className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded bg-blue-500 border-2 border-background flex items-center justify-center"
                 title={t("meeting")}
               >
                 <Calendar className="h-2 w-2 text-white" />
-              </div>
+              </span>
             ) : (
-              <div
+              <span
                 className={cn(
                   "absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-background",
                   status === "online" && "bg-green-500",
@@ -168,9 +169,9 @@ export function MessageHeader({
               />
             )
           )}
-        </button>
-        <div className="message-header__name-block flex flex-col min-w-0">
-          <h2 className="message-header__display-name text-lg font-semibold leading-tight truncate">{displayName}</h2>
+        </span>
+        <span className="message-header__name-block flex flex-col min-w-0">
+          <span className="message-header__display-name text-lg font-semibold leading-tight truncate">{displayName}</span>
           {isTyping ? (
             <TypingIndicator conversationId={conversationId} variant="header" />
           ) : providerEntries.length > 0 && (
@@ -184,8 +185,8 @@ export function MessageHeader({
               ))}
             </span>
           )}
-        </div>
-      </div>
+        </span>
+      </button>
       <div className="flex items-center gap-2 shrink-0">
         <CaptureProtectionControl key={conversationId} conversationId={conversationId} />
         <Button

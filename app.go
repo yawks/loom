@@ -5010,7 +5010,9 @@ func (a *App) GetContactExchangeStats(conversationID, participantID string) (mod
 			}
 		}
 	}
-	includeOwnMessages := !stats.IsGroup
+	// An empty participant selects the complete conversation, including our own
+	// messages. A group member's profile remains restricted to that member.
+	includeOwnMessages := !stats.IsGroup || participantID == ""
 	if stats.IsGroup && participantID != "" {
 		var selfMessages int64
 		db.DB.Model(&models.Message{}).
@@ -5074,6 +5076,17 @@ func (a *App) GetContactExchangeStats(conversationID, participantID string) (mod
 	if aggregate.LastExchangeMillis != nil {
 		value := time.UnixMilli(*aggregate.LastExchangeMillis)
 		stats.LastExchange = &value
+	}
+
+	if stats.IsGroup && participantID == "" {
+		// Conversation-wide reactions have no meaningful "given/received"
+		// direction. Expose their total in ReactionsGiven for the group profile.
+		err := db.DB.Raw(`
+			SELECT COUNT(*) FROM reactions r
+			JOIN messages m ON m.id = r.message_id
+			WHERE m.protocol_conv_id = ? AND m.deleted_at IS NULL AND m.is_deleted = 0
+		`, conversationID).Scan(&stats.ReactionsGiven).Error
+		return stats, err
 	}
 
 	_ = db.DB.Raw(`
