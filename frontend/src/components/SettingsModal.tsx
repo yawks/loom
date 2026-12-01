@@ -1,4 +1,4 @@
-import { Bell, ChevronDown, Globe, MessageSquare, Mic, Monitor, Moon, Settings, ShieldCheck, Sun, Terminal, Trash2, Type, Waypoints } from "lucide-react";
+import { Bell, ChevronDown, Globe, MessageSquare, Mic, Monitor, Moon, Settings, ShieldCheck, Sparkles, Sun, Terminal, Trash2, Type, Waypoints } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useEffect, useState } from "react";
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { GifSettings } from "@/components/GifSettings";
 import { ProviderSettings } from "@/components/ProvidersModal";
 import { NotificationSettings } from "@/components/NotificationSettings";
+import { AIConnectionsSettings } from "@/components/AIConnectionsSettings";
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
 import i18n from "@/i18n";
@@ -22,7 +23,7 @@ interface SettingsModalProps {
   initialSection?: SettingsSection;
 }
 
-export type SettingsSection = "general" | "providers" | "notifications";
+export type SettingsSection = "general" | "providers" | "notifications" | "ai";
 
 const languages = [
   { code: "fr", name: "Français", flag: "🇫🇷" },
@@ -162,13 +163,25 @@ export function SettingsModal({
               <Bell className="h-4 w-4" />
               {t("settings_notifications")}
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection("ai")}
+              className={cn(
+                "flex min-w-max items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium transition-colors",
+                activeSection === "ai" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+              aria-current={activeSection === "ai" ? "page" : undefined}
+            >
+              <Sparkles className="h-4 w-4" />
+              {t("ai_connections")}
+            </button>
           </nav>
 
           {activeSection === "providers" ? (
             <div className="flex min-h-0 flex-1 p-6">
               <ProviderSettings open={open} onOpenChange={onOpenChange} />
             </div>
-          ) : activeSection === "notifications" ? <NotificationSettings /> : (
+          ) : activeSection === "notifications" ? <NotificationSettings /> : activeSection === "ai" ? <AIConnectionsSettings /> : (
           <div className="space-y-6 overflow-y-auto flex-1 min-h-0 scroll-area p-6">
           <GifSettings />
           <div className="border-t" />

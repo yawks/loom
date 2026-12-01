@@ -359,6 +359,7 @@ export function MessageIRCItem({
           {!isDeleted && editingMessageId !== messageId && (!photoGroupMessages || photoGroupMessages.length === 1) && (
             <div className={cn("absolute right-4 top-1 z-10 transition-opacity", openActionsMessageId === messageId ? "opacity-100" : "opacity-0 pointer-events-none")}>
               <MessageActions
+                aiMessage={message}
                 isFromMe={message.isFromMe}
                 hasAttachments={Boolean(message.attachments?.trim())}
                 onEdit={() => handlers.onEditMessage(message)}

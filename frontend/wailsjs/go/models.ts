@@ -226,6 +226,27 @@ export namespace gorm {
 
 }
 
+export namespace integrations {
+	
+	export class Connection {
+	    id: string;
+	    name: string;
+	    maxPromptChars: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Connection(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.maxPromptChars = source["maxPromptChars"];
+	    }
+	}
+
+}
+
 export namespace main {
 	
 	export class CaptureProtectionSettings {

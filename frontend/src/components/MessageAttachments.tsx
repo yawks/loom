@@ -1132,6 +1132,7 @@ export function MessageAttachments({
   const renderMediaActions = (mediaMessage: models.Message, attachment: Attachment, className: string, closePreview = false) => (
     <div className={className} onClick={(event) => event.stopPropagation()}>
       <MessageActions
+        aiMessage={mediaMessage.isDeleted ? undefined : mediaMessage}
         isFromMe={mediaMessage.isFromMe}
         hasAttachments
         onEdit={() => undefined}

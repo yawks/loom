@@ -978,6 +978,7 @@ export function ThreadView() {
                         )}
                       >
                         <MessageActions
+                          aiMessage={message.isDeleted ? undefined : message}
                           isFromMe={message.isFromMe}
                           hasAttachments={Boolean(message.attachments?.trim())}
                           onEdit={() => handleEditMessage(message)}
@@ -1141,6 +1142,7 @@ export function ThreadView() {
                       )}
                     >
                       <MessageActions
+                        aiMessage={message.isDeleted ? undefined : message}
                         isFromMe={message.isFromMe}
                         hasAttachments={Boolean(message.attachments?.trim())}
                         onEdit={() => handleEditMessage(message)}

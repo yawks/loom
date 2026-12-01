@@ -230,6 +230,7 @@ export function MessageBubbleItem({
             {!isDeleted && editingMessageId !== messageId && (!photoGroupMessages || photoGroupMessages.length === 1) && (
               <div className={cn("opacity-0 group-hover/bubble:opacity-100 transition-opacity mb-1", message.isFromMe ? "self-end" : "self-start")}>
                 <MessageActions
+                  aiMessage={message}
                   isFromMe={message.isFromMe}
                   hasAttachments={Boolean(message.attachments?.trim())}
                   onEdit={() => handlers.onEditMessage(message)}

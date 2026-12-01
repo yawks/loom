@@ -98,6 +98,10 @@ export function ForwardAttachment(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['ForwardAttachment'](arg1, arg2, arg3, arg4);
 }
 
+export function GetAIConnections() {
+  return window['go']['main']['App']['GetAIConnections']();
+}
+
 export function GetAllActiveCalls() {
   return window['go']['main']['App']['GetAllActiveCalls']();
 }
@@ -332,6 +336,10 @@ export function MarkMessageAsRead(arg1, arg2) {
 
 export function MarkReactionActivitiesSeen(arg1, arg2) {
   return window['go']['main']['App']['MarkReactionActivitiesSeen'](arg1, arg2);
+}
+
+export function OpenAIConnection(arg1, arg2) {
+  return window['go']['main']['App']['OpenAIConnection'](arg1, arg2);
 }
 
 export function OpenConversation(arg1) {

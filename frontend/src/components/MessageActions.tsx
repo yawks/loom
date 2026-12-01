@@ -1,4 +1,4 @@
-import { Copy, Download, Edit, Forward, MessageSquare, MoreVertical, Pin, Reply, Trash2 } from "lucide-react";
+import { Copy, Download, Edit, Forward, MessageSquare, MoreVertical, Pin, Reply, Sparkles, Trash2 } from "lucide-react";
 import {
   Popover,
   PopoverContent,
@@ -11,8 +11,11 @@ import { ReactionPicker } from "./ReactionPicker";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import { useTranslation } from "react-i18next";
+import { useAIStore } from "@/lib/aiStore";
+import type { AIMessageText } from "@/lib/aiPrompt";
 
 interface MessageActionsProps {
+  aiMessage?: AIMessageText;
   isFromMe: boolean;
   hasAttachments: boolean;
   onEdit: () => void;
@@ -36,6 +39,7 @@ interface MessageActionsProps {
 }
 
 export function MessageActions({
+  aiMessage,
   isFromMe,
   onEdit,
   onDelete,
@@ -58,6 +62,7 @@ export function MessageActions({
 }: MessageActionsProps) {
   const { t } = useTranslation();
   const capabilities = useAppStore((state) => state.capabilities);
+  const setAIMessage = useAIStore((state) => state.setMessage);
   const [internalOpen, setInternalOpen] = useState(false);
   const [reactionPickerOpen, setReactionPickerOpen] = useState(false);
 
@@ -153,6 +158,22 @@ export function MessageActions({
           usesNamedReactions={usesNamedReactions}
           onOpenChange={setReactionPickerOpen}
         />
+      )}
+      {aiMessage?.body.trim() && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-6 w-6 hover:bg-muted"
+          title={t("ai_message")}
+          aria-label={t("ai_message")}
+          onClick={(event) => {
+            event.stopPropagation();
+            setInternalOpen(false);
+            setAIMessage({ body: aiMessage.body, quotedBody: aiMessage.quotedBody });
+          }}
+        >
+          <Sparkles className="h-4 w-4" />
+        </Button>
       )}
       {(isFromMe || showDeleteForAll || onDownload || onCopy) && (
         <Popover open={open} onOpenChange={setInternalOpen}>

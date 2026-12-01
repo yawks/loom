@@ -9,6 +9,7 @@ import { CaptureProtectionProvider } from "@/components/CaptureProtection";
 import { EventsOn } from "../wailsjs/runtime/runtime";
 import { IsWindowActive } from "../wailsjs/go/main/App";
 import { watchQueryActivity } from "@/lib/queryActivity";
+import { AIMessageDialog } from "@/components/AIMessageDialog";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -80,7 +81,7 @@ function AppContent() {
 
   return (
     <main className="h-screen overflow-hidden">
-      <CaptureProtectionProvider><ChatLayout /></CaptureProtectionProvider>
+      <CaptureProtectionProvider><ChatLayout /><AIMessageDialog /></CaptureProtectionProvider>
     </main>
   );
 }
