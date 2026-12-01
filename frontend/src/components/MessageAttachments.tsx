@@ -1343,6 +1343,7 @@ export function MessageAttachments({
                   url: attachment.url,
                   duration: (attachment as any).duration,
                   fileName: attachment.fileName,
+                  mimeType: attachment.mimeType,
                   transcription: attachment.transcription
                 }}
                 onDownload={() => { void handleDownload(attachment); }}
@@ -1364,6 +1365,7 @@ export function MessageAttachments({
                   url: attachment.url,
                   duration: (attachment as any).duration,
                   fileName: attachment.fileName,
+                  mimeType: attachment.mimeType,
                   transcription: attachment.transcription
                 }}
                 onDownload={() => { void handleDownload(attachment); }}

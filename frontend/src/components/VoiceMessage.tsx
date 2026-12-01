@@ -6,6 +6,7 @@ import { Captions, Check, ChevronDown, Download, Globe, Loader2, Pause, Play, Re
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "@/lib/store";
+import { dataUrlToBlob } from "@/lib/attachmentData";
 
 let speechTranscriptionAvailable: Promise<boolean> | undefined;
 let speechTranscriptionLocales: Promise<main.SpeechLocale[]> | undefined;
@@ -25,6 +26,7 @@ interface VoiceMessageProps {
         url: string;
         duration?: number; // Duration in seconds
         fileName: string;
+        mimeType?: string;
         transcription?: string;
     };
     conversationID: string;
@@ -161,6 +163,7 @@ export function VoiceMessage({
                     ? await GetProviderAttachmentData(providerInstanceId, attachment.url)
                     : await GetAttachmentData(attachment.url);
                 if (!active) return;
+                const audioBlob = dataUrlToBlob(data, attachment.mimeType);
 
                 // Check if it's OGG/Opus, a common voice-note format.
                 // We check:
@@ -226,8 +229,7 @@ export function VoiceMessage({
                     audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
                     
                     // Convert data URL to ArrayBuffer
-                    const response = await fetch(data);
-                    const arrayBuffer = await response.arrayBuffer();
+                    const arrayBuffer = await audioBlob.arrayBuffer();
                     
                     // Decode audio data
                     const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
@@ -247,13 +249,15 @@ export function VoiceMessage({
                         if (active) setDuration(audioBuffer.duration);
                     }
                     
-                    if (active) setAudioUrl(data);
                 } catch (webAudioErr) {
                     console.warn("[VoiceMessage] Web Audio API decoding failed, using native playback:", webAudioErr);
-                    if (active) setAudioUrl(data);
                     // Waveform will remain empty, showing fallback slider
                 } finally {
                     await audioContext?.close();
+                }
+                if (active) {
+                    objectUrl = URL.createObjectURL(audioBlob);
+                    setAudioUrl(objectUrl);
                 }
             } catch (err) {
                 console.error("Failed to load voice message:", err);
@@ -270,7 +274,7 @@ export function VoiceMessage({
             if (objectUrl) URL.revokeObjectURL(objectUrl);
             void audioContext?.close();
         };
-    }, [attachment.url, attachment.fileName, loadRequested, providerInstanceId]);
+    }, [attachment.url, attachment.fileName, attachment.mimeType, loadRequested, providerInstanceId]);
 
     useEffect(() => {
         if (!transcriptionRequested || !audioUrl || transcriptionAudio) return;

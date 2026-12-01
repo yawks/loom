@@ -15,13 +15,18 @@ export function dataUrlToBytes(dataUrl: string): Uint8Array<ArrayBuffer> {
 
 // Native media players can reject large data URLs. Decode small base64 chunks
 // into a Blob without fetching the data URL or creating a huge temporary array.
-export function dataUrlToBlob(dataUrl: string): Blob {
+export function dataUrlToBlob(dataUrl: string, fallbackMimeType?: string): Blob {
   const comma = dataUrl.indexOf(",");
   if (!dataUrl.startsWith("data:") || comma < 0) {
     throw new Error("Invalid attachment data URL");
   }
   const metadata = dataUrl.slice(5, comma);
-  const type = metadata.split(";")[0];
+  const declaredType = metadata.split(";")[0];
+  // Downloads sometimes omit their media type. Use canonical attachment
+  // metadata only for generic responses; preserve specific response types.
+  const type = (!declaredType || declaredType.toLowerCase() === "application/octet-stream")
+    ? fallbackMimeType || declaredType
+    : declaredType;
   if (!/;base64$/i.test(metadata)) {
     return new Blob([dataUrlToBytes(dataUrl)], { type });
   }

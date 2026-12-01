@@ -1,6 +1,30 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { dataUrlToBytes } from "../src/lib/attachmentData.ts";
+import { dataUrlToBlob, dataUrlToBytes } from "../src/lib/attachmentData.ts";
+import { readFileSync } from "node:fs";
+
+test("binary audio downloads use canonical MIME metadata and preserve MP3 frames", async () => {
+  const bytes = Buffer.from([0xff, 0xfb, 0x90, 0xc4, 0, 0, 0, 0]);
+  for (const type of ["application/octet-stream", ""]) {
+    const blob = dataUrlToBlob(`data:${type};base64,${bytes.toString("base64")}`, "audio/mpeg");
+    assert.equal(blob.type, "audio/mpeg");
+    assert.deepEqual(Buffer.from(await blob.arrayBuffer()), bytes);
+  }
+  assert.equal(dataUrlToBlob("data:audio/ogg;base64,T2dnUw==", "audio/mpeg").type, "audio/ogg");
+  assert.equal(dataUrlToBlob("data:application/octet-stream;base64,AA==").type, "application/octet-stream");
+});
+
+test("voice playback receives canonical MIME metadata and uses a revocable blob URL", () => {
+  const player = readFileSync(new URL("../src/components/VoiceMessage.tsx", import.meta.url), "utf8");
+  assert.match(player, /dataUrlToBlob\(data, attachment\.mimeType\)/);
+  assert.match(player, /URL\.createObjectURL\(audioBlob\)/);
+  assert.match(player, /URL\.revokeObjectURL\(objectUrl\)/);
+  assert.doesNotMatch(player, /setAudioUrl\(data\)/);
+  const attachments = readFileSync(new URL("../src/components/MessageAttachments.tsx", import.meta.url), "utf8");
+  const players = attachments.match(/<VoiceMessage[\s\S]*?\/>/g) ?? [];
+  assert.equal(players.length, 2);
+  for (const source of players) assert.match(source, /mimeType: attachment\.mimeType/);
+});
 
 test("Office and PDF attachment bytes are preserved without fetching a data URL", () => {
   const originalFetch = globalThis.fetch;
