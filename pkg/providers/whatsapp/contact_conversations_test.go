@@ -82,3 +82,83 @@ func TestReconcileContactConversationsRepairsMissingLinksAndIsolatesProviders(t 
 		t.Fatal("empty instance accepted")
 	}
 }
+
+func TestReconcileContactConversationsDoesNotLetLegacyAccountsStealSearchResults(t *testing.T) {
+	if err := db.InitMockDatabase(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sqlDB, _ := db.DB.DB(); _ = sqlDB.Close(); db.DB = nil })
+	w := NewWhatsAppProvider()
+	w.config["_instance_id"] = "whatsapp-1"
+
+	accounts := make(map[string]models.LinkedAccount)
+	conversations := make(map[string]models.Conversation)
+	for _, instance := range []string{"whatsapp-1", "whatsapp-2"} {
+		meta := models.MetaContact{DisplayName: "Searchable contact"}
+		if err := db.DB.Create(&meta).Error; err != nil {
+			t.Fatal(err)
+		}
+		account := models.LinkedAccount{MetaContactID: meta.ID, ProviderInstanceID: instance, Protocol: "whatsapp", UserID: "123@s.whatsapp.net"}
+		if err := db.DB.Create(&account).Error; err != nil {
+			t.Fatal(err)
+		}
+		accounts[instance] = account
+		db.ContactStore.UpsertLinkedAccount(account)
+		id := core.BuildConvID(instance, account.UserID)
+		legacy := models.LinkedAccount{ProviderInstanceID: instance, Protocol: "whatsapp", UserID: id}
+		// Old databases contain meta_contact_id=0; NULL reproduces the same
+		// unlinked model without disabling foreign-key enforcement in this test.
+		if err := db.DB.Omit("MetaContactID").Create(&legacy).Error; err != nil {
+			t.Fatal(err)
+		}
+		conversation := models.Conversation{LinkedAccountID: legacy.ID, ProtocolConvID: id, IsPinned: true}
+		if err := db.DB.Create(&conversation).Error; err != nil {
+			t.Fatal(err)
+		}
+		conversations[instance] = conversation
+		message := models.Message{ConversationID: conversation.ID, ProtocolConvID: id, ProtocolMsgID: instance + "-message", Body: "search needle"}
+		if err := db.DB.Create(&message).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for pass := 0; pass < 2; pass++ {
+		if err := w.reconcileContactConversations(); err != nil {
+			t.Fatal(err)
+		}
+		for _, instance := range []string{"whatsapp-1", "whatsapp-2"} {
+			var conversation models.Conversation
+			before := conversations[instance]
+			if err := db.DB.First(&conversation, before.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			expected := before.LinkedAccountID
+			if instance == "whatsapp-1" {
+				expected = accounts[instance].ID
+			}
+			if conversation.LinkedAccountID != expected || !conversation.IsPinned {
+				t.Fatalf("%s conversation changed incorrectly: %+v", instance, conversation)
+			}
+		}
+		var count int64
+		if err := db.DB.Model(&models.Message{}).
+			Joins("JOIN conversations c ON c.id = messages.conversation_id").
+			Joins("JOIN linked_accounts la ON la.id = c.linked_account_id").
+			Joins("JOIN meta_contacts mc ON mc.id = la.meta_contact_id").
+			Where("mc.id = ? AND messages.body LIKE ?", accounts["whatsapp-1"].MetaContactID, "%needle%").
+			Count(&count).Error; err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Fatalf("searchable messages = %d, want 1", count)
+		}
+		if pass == 0 {
+			// A namespaced alias must also stay excluded if it subsequently
+			// acquires a meta-contact during directory synchronization.
+			if err := db.DB.Model(&models.LinkedAccount{}).
+				Where("id = ?", conversations["whatsapp-1"].LinkedAccountID).
+				Update("meta_contact_id", accounts["whatsapp-1"].MetaContactID).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

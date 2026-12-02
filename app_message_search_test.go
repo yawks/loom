@@ -3,6 +3,7 @@ package main
 import (
 	"Loom/pkg/db"
 	"Loom/pkg/models"
+	"fmt"
 	"testing"
 	"time"
 
@@ -70,5 +71,53 @@ func TestSearchMessagesInConversationScopesAllLinkedAccounts(t *testing.T) {
 		if item.MetaContactID != target.ID {
 			t.Fatalf("result escaped target conversation: %+v", item)
 		}
+	}
+}
+
+func TestGetMessageContextJumpsBeyondHistoryCacheAndScopesConversation(t *testing.T) {
+	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.AutoMigrate(&models.Message{}, &models.MessageReceipt{}, &models.Reaction{}); err != nil {
+		t.Fatal(err)
+	}
+	previousDB := db.DB
+	db.DB = database
+	t.Cleanup(func() { db.DB = previousDB })
+	base := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+	var messages []models.Message
+	for i := 0; i < 1000; i++ {
+		messages = append(messages, models.Message{
+			ProtocolConvID: "test-1::chat", ProtocolMsgID: fmt.Sprintf("message-%d", i),
+			Body: "instagram", Timestamp: base.Add(time.Duration(i) * time.Minute),
+		})
+	}
+	messages = append(messages, models.Message{ProtocolConvID: "test-2::chat", ProtocolMsgID: "message-100", Body: "foreign", Timestamp: base})
+	parentID := "message-100"
+	messages = append(messages, models.Message{ProtocolConvID: "test-1::chat", ProtocolMsgID: "reply", ThreadID: &parentID, Body: "thread reply", Timestamp: base})
+	if err := database.CreateInBatches(&messages, 50).Error; err != nil {
+		t.Fatal(err)
+	}
+	app := &App{}
+	for _, id := range []string{"message-100", "reply"} {
+		context, err := app.GetMessageContext("test-1::chat", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if context.TargetMessageID != "message-100" || len(context.Messages) != 51 || !context.HasMoreBefore || !context.HasMoreAfter {
+			t.Fatalf("unexpected context: %+v", context)
+		}
+		if context.Messages[25].ProtocolMsgID != "message-100" {
+			t.Fatal("target not centered")
+		}
+		for _, message := range context.Messages {
+			if message.ProtocolConvID != "test-1::chat" || message.ThreadID != nil {
+				t.Fatalf("unexpected message in timeline: %+v", message)
+			}
+		}
+	}
+	if _, err := app.GetMessageContext("test-2::chat", "message-999"); err == nil {
+		t.Fatal("resolved a message from another conversation")
 	}
 }

@@ -114,6 +114,8 @@ export function GetHighlightedMessageRefs():Promise<Array<models.HighlightedMess
 
 export function GetHighlightedMessages(arg1:number):Promise<models.MessageSearchPage>;
 
+export function GetMessageContext(arg1:string,arg2:string):Promise<models.MessageContext>;
+
 export function GetMessageWatchRules(arg1:string):Promise<Array<models.MessageWatchRule>>;
 
 export function GetMessagesForConversation(arg1:string):Promise<Array<models.Message>>;

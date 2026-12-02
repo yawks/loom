@@ -218,6 +218,10 @@ export function GetHighlightedMessages(arg1) {
   return window['go']['main']['App']['GetHighlightedMessages'](arg1);
 }
 
+export function GetMessageContext(arg1, arg2) {
+  return window['go']['main']['App']['GetMessageContext'](arg1, arg2);
+}
+
 export function GetMessageWatchRules(arg1) {
   return window['go']['main']['App']['GetMessageWatchRules'](arg1);
 }

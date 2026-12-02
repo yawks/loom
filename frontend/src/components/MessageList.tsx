@@ -5,6 +5,8 @@ import {
   GetCapabilities,
   GetAttachmentMessages,
   GetHighlightedMessageRefs,
+  GetMessageContext,
+  GetMessagesForConversation,
   GetPinnedMessageContext,
   GetPinnedMessages,
   GetScheduledMessages,
@@ -76,12 +78,16 @@ export function MessageList({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { toasts, showToast, closeToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   const selectedProviderFilter = useAppStore((state) => state.selectedProviderFilter);
   const messageSearchTargetId = useAppStore((state) => state.messageSearchTargetId);
   const highlightMessageSearchTarget = useAppStore((state) => state.highlightMessageSearchTarget);
   const messageSearchTargetAlign = useAppStore((state) => state.messageSearchTargetAlign);
   const setMessageSearchTargetId = useAppStore((state) => state.setMessageSearchTargetId);
+  const setShowThreads = useAppStore((state) => state.setShowThreads);
+  const setSelectedThreadId = useAppStore((state) => state.setSelectedThreadId);
 
   // When a provider filter is active, prefer the linked account from that provider.
   // Falls back to [0] when no filter is set or the contact has a single account.
@@ -165,6 +171,7 @@ export function MessageList({
   const [showAttachments, setShowAttachments] = useState(false);
   const [historicalContext, setHistoricalContext] = useState(false);
   const [pendingPinId, setPendingPinId] = useState<string | null>(null);
+  const contextRequestRef = useRef(0);
   const [highlightedTargetRow, setHighlightedTargetRow] = useState<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
@@ -361,13 +368,36 @@ export function MessageList({
   }, [scrollToNativeIndex]);
 
   useEffect(() => {
-    if (!messageSearchTargetId || displayIndexByMessageId.has(messageSearchTargetId) || isFetching || isLoading) return;
-    if (hasNextPage) {
-      void fetchNextPage();
-    } else {
-      setMessageSearchTargetId(null);
-    }
-  }, [messageSearchTargetId, displayIndexByMessageId, hasNextPage, isFetching, isLoading, fetchNextPage, setMessageSearchTargetId]);
+    if (!messageSearchTargetId) return;
+    // Resolve directly instead of walking (and evicting) the entire history.
+    // Invalidate stale requests on a new target, conversation change, or return
+    // to recent messages so late responses cannot replace the live timeline.
+    const request = ++contextRequestRef.current;
+    let cancelled = false;
+    if (displayIndexByMessageId.has(messageSearchTargetId)) return;
+    void queryClient.cancelQueries({ queryKey: ["messages", conversationId], exact: true })
+      .then(() => {
+        if (cancelled || request !== contextRequestRef.current) return null;
+        return GetMessageContext(conversationId, messageSearchTargetId);
+      }).then((context) => {
+        if (!context || cancelled || request !== contextRequestRef.current) return;
+        queryClient.setQueryData<InfiniteData<models.Message[]>>(["messages", conversationId], {
+          pages: [context.messages],
+          pageParams: [undefined],
+        });
+        setHistoricalContext(true);
+        if (context.targetMessageId !== messageSearchTargetId) {
+          setSelectedThreadId(context.targetMessageId);
+          setShowThreads(true);
+          setMessageSearchTargetId(context.targetMessageId);
+        }
+      }).catch((error) => {
+        if (cancelled || request !== contextRequestRef.current) return;
+        setMessageSearchTargetId(null);
+        showToastRef.current(String(error), "error");
+      });
+    return () => { cancelled = true; };
+  }, [conversationId, messageSearchTargetId, displayIndexByMessageId, queryClient, setMessageSearchTargetId, setSelectedThreadId, setShowThreads]);
 
   const currentUserName = useMemo(() => {
     if (currentUserId && participantNames.get(currentUserId)) return participantNames.get(currentUserId);
@@ -423,8 +453,6 @@ export function MessageList({
   // Store
   const setIsTypingInInput = useAppStore((state) => state.setIsTypingInInput);
   const showThreads = useAppStore((state) => state.showThreads);
-  const setShowThreads = useAppStore((state) => state.setShowThreads);
-  const setSelectedThreadId = useAppStore((state) => state.setSelectedThreadId);
   const setSelectedThreadParentMessage = useAppStore((state) => state.setSelectedThreadParentMessage);
   const isTypingInInput = useAppStore((state) => state.isTypingInInput);
   const showConversationDetails = useAppStore((state) => state.showConversationDetails);
@@ -983,9 +1011,10 @@ export function MessageList({
   }, [conversationId, pinnedMessageIds, refetchPins, showToast, supportsPinMessage, t]);
 
   const openPinnedMessage = useCallback(async (pin: models.MessagePin) => {
+    const request = ++contextRequestRef.current;
     try {
       const context = await GetPinnedMessageContext(conversationId, pin.protocolMsgId);
-      if (presentedConversationRef.current !== conversationId) return;
+      if (request !== contextRequestRef.current || presentedConversationRef.current !== conversationId) return;
       queryClient.setQueryData<InfiniteData<models.Message[]>>(["messages", conversationId], {
         pages: [context.messages],
         pageParams: [undefined],
@@ -994,15 +1023,34 @@ export function MessageList({
       setShowPins(false);
       setPendingPinId(pin.protocolMsgId);
     } catch (error) {
-      showToast(String(error), "error");
+      if (request === contextRequestRef.current) showToast(String(error), "error");
     }
   }, [conversationId, queryClient, showToast]);
 
   const closeHistoricalContext = useCallback(async () => {
-    setHistoricalContext(false);
-    queryClient.removeQueries({ queryKey: ["messages", conversationId], exact: true });
-    await queryClient.refetchQueries({ queryKey: ["messages", conversationId], exact: true });
-  }, [conversationId, queryClient]);
+    const request = ++contextRequestRef.current;
+    setMessageSearchTargetId(null);
+    setPendingPinId(null);
+    pendingAnchorRef.current = null;
+    setHighlightedTargetRow(null);
+    try {
+      await queryClient.cancelQueries({ queryKey: ["messages", conversationId], exact: true });
+      const recent = await GetMessagesForConversation(conversationId);
+      if (request !== contextRequestRef.current || presentedConversationRef.current !== conversationId) return;
+      isStabilizingRef.current = true;
+      atBottomRef.current = true;
+      setIsStabilizing(true);
+      setAtBottom(true);
+      setHistoricalContext(false);
+      queryClient.setQueryData<InfiniteData<models.Message[]>>(["messages", conversationId], {
+        pages: [recent ?? []],
+        pageParams: [undefined],
+      });
+      correctBottomImmediately();
+    } catch (error) {
+      if (request === contextRequestRef.current) showToast(String(error), "error");
+    }
+  }, [conversationId, queryClient, setMessageSearchTargetId, correctBottomImmediately, showToast]);
 
   const handleConfirmDelete = useCallback(async () => {
     if (!messageToDelete || typeof DeleteMessage !== "function") return;
@@ -1300,6 +1348,10 @@ export function MessageList({
               className="message-list__scroll-to-bottom absolute bottom-4 right-4 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-opacity hover:opacity-90"
               title={t("scroll_to_bottom")}
               onClick={() => {
+                if (historicalContext || messageSearchTargetId || data?.pageParams[0] !== undefined) {
+                  void closeHistoricalContext();
+                  return;
+                }
                 pendingAnchorRef.current = null;
                 isStabilizingRef.current = true;
                 setIsStabilizing(true);

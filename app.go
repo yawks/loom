@@ -3409,6 +3409,60 @@ func (a *App) GetPinnedMessages(conversationID string) ([]models.MessagePin, err
 	return pins, nil
 }
 
+// GetMessageContext returns a bounded local timeline window for search navigation,
+// independently of provider capabilities and the renderer's paginated cache.
+func (a *App) GetMessageContext(conversationID, messageID string) (*models.MessageContext, error) {
+	if db.DB == nil {
+		return nil, fmt.Errorf("database not initialized")
+	}
+	var target models.Message
+	if err := db.DB.Where("protocol_conv_id = ? AND protocol_msg_id = ?", conversationID, messageID).
+		Preload("Receipts").Preload("Reactions").First(&target).Error; err != nil {
+		return nil, err
+	}
+	// Thread replies are opened via their parent in the main timeline.
+	if target.ThreadID != nil && *target.ThreadID != "" && *target.ThreadID != target.ProtocolMsgID {
+		parentID := *target.ThreadID
+		target = models.Message{}
+		if err := db.DB.Where("protocol_conv_id = ? AND protocol_msg_id = ?", conversationID, parentID).
+			Preload("Receipts").Preload("Reactions").First(&target).Error; err != nil {
+			return nil, err
+		}
+	}
+	const side = 25
+	var before, after []models.Message
+	timeline := func() *gorm.DB {
+		return db.DB.Where("protocol_conv_id = ?", conversationID).
+			Where("thread_id IS NULL OR thread_id = '' OR thread_id = protocol_msg_id").
+			Preload("Receipts").Preload("Reactions")
+	}
+	if err := timeline().Where("timestamp < ? OR (timestamp = ? AND id < ?)", target.Timestamp, target.Timestamp, target.ID).
+		Order("timestamp DESC, id DESC").Limit(side + 1).Find(&before).Error; err != nil {
+		return nil, err
+	}
+	if err := timeline().Where("timestamp > ? OR (timestamp = ? AND id > ?)", target.Timestamp, target.Timestamp, target.ID).
+		Order("timestamp ASC, id ASC").Limit(side + 1).Find(&after).Error; err != nil {
+		return nil, err
+	}
+	hasBefore, hasAfter := len(before) > side, len(after) > side
+	if hasBefore {
+		before = before[:side]
+	}
+	if hasAfter {
+		after = after[:side]
+	}
+	for i, j := 0, len(before)-1; i < j; i, j = i+1, j-1 {
+		before[i], before[j] = before[j], before[i]
+	}
+	messages := append(before, target)
+	messages = append(messages, after...)
+	a.enrichMessagesWithSenderNames(messages)
+	if err := a.populateThreadReplyCounts(conversationID, messages); err != nil {
+		return nil, err
+	}
+	return &models.MessageContext{TargetMessageID: target.ProtocolMsgID, Messages: messages, HasMoreBefore: hasBefore, HasMoreAfter: hasAfter}, nil
+}
+
 // GetPinnedMessageContext resolves a pin independently of the currently loaded
 // renderer history and returns a bounded window around it.
 func (a *App) GetPinnedMessageContext(conversationID, messageID string) (*models.MessageContext, error) {

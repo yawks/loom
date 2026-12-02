@@ -21,9 +21,20 @@ func (w *WhatsAppProvider) reconcileContactConversations() error {
 	}
 	scope := db.ForProvider(db.DB, instanceID)
 	var accounts []models.LinkedAccount
-	if err := scope.LinkedAccounts().Find(&accounts).Error; err != nil {
+	// Legacy rows can contain the namespaced conversation ID as user_id and
+	// have no meta-contact. They alias a real contact's raw JID; reconciling
+	// both would let the legacy row steal that contact's conversation again
+	// after the startup ownership repair, hiding its messages from search.
+	if err := scope.LinkedAccounts().Where("meta_contact_id > 0").Find(&accounts).Error; err != nil {
 		return err
 	}
+	canonicalAccounts := accounts[:0]
+	for _, account := range accounts {
+		if !strings.Contains(account.UserID, "::") {
+			canonicalAccounts = append(canonicalAccounts, account)
+		}
+	}
+	accounts = canonicalAccounts
 	var existing []models.Conversation
 	if err := scope.Conversations().Find(&existing).Error; err != nil {
 		return err
