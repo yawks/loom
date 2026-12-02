@@ -17,6 +17,50 @@ import (
 	"go.mau.fi/mautrix-teams/pkg/msteams"
 )
 
+// prepareFileMessage chooses the native Teams transport before posting a message.
+// Audio uploads are files, not native Teams voice notes: an AMS File.1 link
+// opens a protected URL without AMS authentication in native clients. Share
+// those through SharePoint, just like documents, instead of exposing a raw link.
+func (p *Provider) prepareFileMessage(client *msteams.Client, conversationID string, file *core.Attachment, content string, opts *msteams.SendOptions) (string, *models.Attachment, error) {
+	if len(file.Data) == 0 {
+		return "", nil, fmt.Errorf("%s: attachment is empty", providerID)
+	}
+	mimeType := teamsUploadMimeType(file.FileName, file.MimeType)
+	if strings.HasPrefix(mimeType, "image/") || strings.HasPrefix(mimeType, "video/") {
+		uploaded, err := client.UploadAttachment(context.Background(), conversationID, file.FileName, mimeType, file.Data)
+		if err != nil {
+			return "", nil, fmt.Errorf("%s: upload attachment: %w", providerID, err)
+		}
+		p.rememberAttachmentURL(uploaded.URL)
+		opts.ContentType = "html"
+		attachmentType, _ := teamsAttachmentType(uploaded.Name, uploaded.ContentType)
+		return teamsAttachmentHTML(uploaded, content), &models.Attachment{
+			Type: attachmentType, URL: uploaded.URL, FileName: uploaded.Name,
+			FileSize: uploaded.Size, MimeType: uploaded.ContentType,
+		}, nil
+	}
+	location, err := p.sharePointUploadLocation(client)
+	if err != nil {
+		return "", nil, err
+	}
+	recipients, err := p.sharePointRecipients(client, conversationID)
+	if err != nil {
+		return "", nil, err
+	}
+	uploaded, err := client.UploadSharedFile(context.Background(), location, file.FileName, file.Data, recipients)
+	if err != nil {
+		return "", nil, fmt.Errorf("%s: upload shared file: %w", providerID, err)
+	}
+	p.rememberSharedFile(uploaded.FileURL, *uploaded)
+	p.rememberSharedFile(uploaded.ShareURL, *uploaded)
+	opts.ContentType = "html"
+	opts.SharedFiles = []msteams.SharedFile{*uploaded}
+	return content, &models.Attachment{
+		Type: "document", URL: uploaded.ShareURL, FileName: uploaded.Name,
+		FileSize: uploaded.Size, MimeType: mimeType,
+	}, nil
+}
+
 func (p *Provider) sharePointUploadLocation(client *msteams.Client) (msteams.SharedFile, error) {
 	if strings.TrimSpace(p.instance) == "" {
 		return msteams.SharedFile{}, fmt.Errorf("%s: provider instance ID is unavailable", providerID)
@@ -214,8 +258,8 @@ func firstNonEmptySharedFileURL(urls ...string) string {
 }
 
 // ForwardAttachment downloads the source with the Teams credentials, then
-// sends it through SendFile. SendFile selects AMS for inline media and the
-// native SharePoint chat-file path for documents.
+// sends it through SendFile. SendFile selects AMS for inline images/videos and
+// the native SharePoint chat-file path for audio and documents.
 func (p *Provider) ForwardAttachment(conversationID, fileURL, filename, mimeType string) error {
 	dataURL, err := p.GetTeamsFileData(fileURL)
 	if err != nil {

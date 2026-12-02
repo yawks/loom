@@ -871,45 +871,9 @@ func (p *Provider) sendMessageWithMentions(conversationID, text string, file *co
 	}
 	var modelAttachment *models.Attachment
 	if file != nil {
-		if len(file.Data) == 0 {
-			return nil, fmt.Errorf("%s: attachment is empty", providerID)
-		}
-		mimeType := teamsUploadMimeType(file.FileName, file.MimeType)
-		isInlineMedia := strings.HasPrefix(mimeType, "image/") || strings.HasPrefix(mimeType, "video/") ||
-			strings.HasPrefix(mimeType, "audio/")
-		if isInlineMedia {
-			uploaded, uploadErr := client.UploadAttachment(context.Background(), file.FileName, mimeType, file.Data)
-			if uploadErr != nil {
-				return nil, fmt.Errorf("%s: upload attachment: %w", providerID, uploadErr)
-			}
-			p.rememberAttachmentURL(uploaded.URL)
-			content = teamsAttachmentHTML(uploaded, content)
-			opts.ContentType = "html"
-			attachmentType, _ := teamsAttachmentType(uploaded.Name, uploaded.ContentType)
-			modelAttachment = &models.Attachment{
-				Type: attachmentType, URL: uploaded.URL, FileName: uploaded.Name,
-				FileSize: uploaded.Size, MimeType: uploaded.ContentType,
-			}
-		} else {
-			location, locationErr := p.sharePointUploadLocation(client)
-			if locationErr != nil {
-				return nil, locationErr
-			}
-			recipients, recipientsErr := p.sharePointRecipients(client, rawConvID)
-			if recipientsErr != nil {
-				return nil, recipientsErr
-			}
-			uploaded, uploadErr := client.UploadSharedFile(context.Background(), location, file.FileName, file.Data, recipients)
-			if uploadErr != nil {
-				return nil, fmt.Errorf("%s: upload document: %w", providerID, uploadErr)
-			}
-			p.rememberSharedFile(uploaded.FileURL, *uploaded)
-			p.rememberSharedFile(uploaded.ShareURL, *uploaded)
-			opts.SharedFiles = []msteams.SharedFile{*uploaded}
-			modelAttachment = &models.Attachment{
-				Type: "document", URL: uploaded.ShareURL, FileName: uploaded.Name,
-				FileSize: uploaded.Size, MimeType: mimeType,
-			}
+		content, modelAttachment, err = p.prepareFileMessage(client, rawConvID, file, content, &opts)
+		if err != nil {
+			return nil, err
 		}
 	}
 	id, err := client.SendMessage(context.Background(), rawConvID, content, opts)
