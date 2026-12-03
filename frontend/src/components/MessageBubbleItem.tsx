@@ -378,7 +378,6 @@ export function MessageBubbleItem({
                 replyCount={threadReplyCount}
                 hasUnread={hasUnreadInThread}
                 onThreadClick={() => handlers.onThreadClick(message.protocolMsgId, message)}
-                onAvatarClick={handlers.onAvatarClick}
               />
             )}
             {message.reactions && message.reactions.length > 0 && (

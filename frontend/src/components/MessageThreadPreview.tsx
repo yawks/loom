@@ -15,7 +15,6 @@ interface MessageThreadPreviewProps {
   readonly className?: string;
   readonly hasUnread?: boolean;
   readonly onThreadClick: () => void;
-  readonly onAvatarClick: (url: string | undefined, name?: string) => void;
 }
 
 export function MessageThreadPreview({
@@ -25,7 +24,6 @@ export function MessageThreadPreview({
   className,
   hasUnread = false,
   onThreadClick,
-  onAvatarClick,
 }: MessageThreadPreviewProps) {
   const { t } = useTranslation();
 
@@ -73,21 +71,16 @@ export function MessageThreadPreview({
         {visibleParticipants.map((participant, i) => {
           const name = getSenderDisplayName(participant.senderName, participant.senderId, participant.isFromMe, t);
           return (
-            <button
+            <span
               key={participant.senderId || i}
-              type="button"
-              className="shrink-0 cursor-pointer bg-transparent border-0 p-0"
+              className="shrink-0"
               style={{ marginLeft: i === 0 ? 0 : "-4px", zIndex: visibleParticipants.length - i }}
-              onClick={(e) => {
-                e.stopPropagation();
-                onAvatarClick(participant.senderAvatarUrl, name);
-              }}
             >
-              <Avatar className="h-3.5 w-3.5 ring-1 ring-background hover:opacity-80 transition-opacity">
+              <Avatar className="h-3.5 w-3.5 ring-1 ring-background">
                 <AvatarImage src={participant.senderAvatarUrl} />
                 <AvatarFallback className="text-[0.4rem]">{name.substring(0, 2).toUpperCase()}</AvatarFallback>
               </Avatar>
-            </button>
+            </span>
           );
         })}
         {overflow > 0 && (

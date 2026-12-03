@@ -63,7 +63,6 @@ interface ThreadListItemProps {
   replyCount: number;
   onClick: () => void;
   onViewInConversation: () => void;
-  onAvatarClick: (url: string | undefined, name?: string) => void;
   onContactAvatarClick: (message: models.Message, name: string) => void;
   unreadCount: number;
 }
@@ -98,7 +97,7 @@ function ThreadTargetButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-function ThreadListItem({ parentMessage, replies, replyCount, onClick, onViewInConversation, onAvatarClick, onContactAvatarClick, unreadCount }: ThreadListItemProps) {
+function ThreadListItem({ parentMessage, replies, replyCount, onClick, onViewInConversation, onContactAvatarClick, unreadCount }: ThreadListItemProps) {
   const { t } = useTranslation();
   const displayName = getSenderDisplayName(parentMessage.senderName, parentMessage.senderId, parentMessage.isFromMe, t);
   const timestamp = timeToDate(parentMessage.timestamp);
@@ -154,7 +153,6 @@ function ThreadListItem({ parentMessage, replies, replyCount, onClick, onViewInC
           threadMessages={replies}
           replyCount={replyCount}
           onThreadClick={() => {}}
-          onAvatarClick={onAvatarClick}
         />
       </div>
     </div>
@@ -247,9 +245,6 @@ export function ThreadView() {
   const setSelectedThreadParentMessage = useAppStore((state) => state.setSelectedThreadParentMessage);
   const unreadNavigationTarget = useAppStore((state) => state.unreadNavigationTarget);
   const setUnreadNavigationTarget = useAppStore((state) => state.setUnreadNavigationTarget);
-  const setSelectedAvatarUrl = useAppStore(
-    (state) => state.setSelectedAvatarUrl
-  );
   const setSelectedContactProfile = useAppStore((state) => state.setSelectedContactProfile);
   const presenceMap = usePresenceStore((state) => state.presenceMap);
   const selectedContact = useAppStore((state) => state.selectedContact);
@@ -482,12 +477,6 @@ export function ThreadView() {
     setReplyingToMessage(null);
   };
 
-  const handleAvatarClick = (avatarUrl: string | undefined, displayName?: string) => {
-    const urlToShow = avatarUrl || (displayName ? `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(displayName)}` : null);
-    if (urlToShow) {
-      setSelectedAvatarUrl(urlToShow);
-    }
-  };
   const handleContactAvatarClick = (message: models.Message, displayName: string) => {
     setSelectedContactProfile({
       conversationId,
@@ -833,7 +822,6 @@ export function ThreadView() {
                   replyCount={replyCount}
                   onClick={() => handleOpenThread(parentMessage.protocolMsgId!)}
                   onViewInConversation={() => viewInConversation(parentMessage.protocolMsgId!)}
-                  onAvatarClick={handleAvatarClick}
                   onContactAvatarClick={handleContactAvatarClick}
                   unreadCount={unreadCountByThread[parentMessage.protocolMsgId!] ?? 0}
                 />
