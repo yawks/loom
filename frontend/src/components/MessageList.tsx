@@ -50,6 +50,7 @@ import { cn, timeToDate } from "@/lib/utils";
 import { getMessageDomId } from "@/lib/messageUtils";
 import { canScrollMessageList, isAtMessageListBottom, positionOpeningMessageList } from "@/lib/messageScroll";
 import { shouldLoadMessageContext } from "@/lib/messageNavigation";
+import { isMessagePartiallyVisible } from "@/lib/messageVisibility";
 import { models } from "../../wailsjs/go/models";
 import { normalizeReaction, reactionMatches } from "@/lib/reactionUtils";
 import { sameUserId } from "@/lib/userIdentity";
@@ -165,6 +166,12 @@ export function MessageList({
       : 0
   );
   const readMarkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestMessageElementRef = useRef<HTMLElement | null>(null);
+  const [visibleLatestMessage, setVisibleLatestMessage] = useState<{
+    conversationId: string;
+    messageId: string;
+    visible: boolean;
+  } | null>(null);
   const [separatorDismissed, setSeparatorDismissed] = useState(false);
   const [unreadBoundary, setUnreadBoundary] = useState<{
     conversationId: string;
@@ -548,18 +555,63 @@ export function MessageList({
       .map((message) => getMessageDomId(message))
       .filter((msgId) => conversationReadState[msgId] === false)
   );
+  const latestMessageId = mainMessages.length > 0
+    ? getMessageDomId(mainMessages[mainMessages.length - 1])
+    : "";
+  const isRecentTimeline = !historicalContext && Boolean(data?.pages.length) &&
+    data?.pageParams[0] === undefined;
+  const isLatestMessageVisible = isRecentTimeline &&
+    visibleLatestMessage?.conversationId === conversationId &&
+    visibleLatestMessage.messageId === latestMessageId &&
+    visibleLatestMessage.visible;
+
+  useLayoutEffect(() => {
+    const root = scrollerElementRef.current;
+    // Observe the actual message, not its date/unread header or trailing
+    // reactions. The last photo group can represent several main messages.
+    const target = nativeListRef.current?.querySelector<HTMLElement>(
+      `[data-message-group-index="${displayedMessageGroups.length - 1}"] [data-message-id]`
+    );
+    latestMessageElementRef.current = null;
+    if (!isRecentTimeline || !root || !target || !latestMessageId) {
+      setVisibleLatestMessage(null);
+      return;
+    }
+    latestMessageElementRef.current = target;
+    const update = (visible: boolean) => setVisibleLatestMessage((current) =>
+      current?.conversationId === conversationId && current.messageId === latestMessageId &&
+      current.visible === visible
+        ? current
+        : { conversationId, messageId: latestMessageId, visible }
+    );
+    update(isMessagePartiallyVisible(root.getBoundingClientRect(), target.getBoundingClientRect()));
+    // Include a positive threshold so touching an edge (zero area) followed by
+    // actual visibility also produces a notification.
+    const observer = new IntersectionObserver(([entry]) => {
+      update(entry.isIntersecting && entry.intersectionRect.width > 0 && entry.intersectionRect.height > 0);
+    }, { root, threshold: [0, Number.EPSILON] });
+    observer.observe(target);
+    return () => {
+      observer.disconnect();
+      latestMessageElementRef.current = null;
+    };
+  }, [conversationId, latestMessageId, displayedMessageGroups, isRecentTimeline, isLoading]);
+
   useEffect(() => {
     if (!conversationId) return;
     if (!hasWindowFocus || !canReadVisibleMessages()) return;
-    // Selecting a conversation is not enough to prove that its newest messages
-    // were seen. When the reader has scrolled up, keep live arrivals unread
-    // until the viewport returns to the live edge.
-    if (!atBottom) return;
+    // Reading is independent of exact bottom alignment. Any visible part of the
+    // newest message counts, even when reactions/previews still extend below.
+    // A search/pin context's last row is not the conversation's newest message.
+    if (!isLatestMessageVisible) return;
     // Only messages already classified as main messages may be consumed here.
     // A new thread reply reaches the read store just before threadsByParent is
     // recomputed; scanning every store entry would mark it read in that gap.
     const unreadMessages = JSON.parse(unreadMainMessageIdsJSON) as string[];
-    if (unreadMessages.length === 0) return;
+    if (unreadMessages.length === 0) {
+      setSeparatorDismissed(true);
+      return;
+    }
 
     const markConversationAsReadOnServer = async (convId: string): Promise<void> => {
       return new Promise((resolve, reject) => {
@@ -578,11 +630,18 @@ export function MessageList({
     readMarkTimerRef.current = setTimeout(() => {
       readMarkTimerRef.current = null;
       if (!canReadVisibleMessages()) return;
+      const root = scrollerElementRef.current;
+      const latest = latestMessageElementRef.current;
+      // Recheck synchronously: a scroll/layout change may have happened before
+      // IntersectionObserver delivered its next notification.
+      if (!root || !latest ||
+          !isMessagePartiallyVisible(root.getBoundingClientRect(), latest.getBoundingClientRect())) return;
       // Reading in Loom is a local viewport action and must not remain blocked
       // behind a provider request. Each local update also sends its individual
       // receipt; the conversation-level call is a best-effort remote cursor
       // update for providers that support one.
       unreadMessages.forEach((msgId) => markMessageAsRead(conversationId, msgId));
+      setSeparatorDismissed(true);
       void markConversationAsReadOnServer(conversationId).catch((error) => {
         console.error(`Failed to mark conversation ${conversationId} as read:`, error);
       });
@@ -594,7 +653,7 @@ export function MessageList({
         readMarkTimerRef.current = null;
       }
     };
-  }, [conversationId, unreadMainMessageIdsJSON, markMessageAsRead, hasWindowFocus, focusReturnReadDeadline, atBottom]);
+  }, [conversationId, latestMessageId, unreadMainMessageIdsJSON, markMessageAsRead, hasWindowFocus, focusReturnReadDeadline, isLatestMessageVisible]);
 
   // Older provider versions could persist unsupported wrappers as empty
   // messages. Such a message is deliberately absent from mainMessages, so
@@ -942,10 +1001,6 @@ export function MessageList({
     scrollerCleanupRef.current?.();
     if (scrollCorrectionFrameRef.current !== null) cancelAnimationFrame(scrollCorrectionFrameRef.current);
   }, []);
-
-  const latestMessageId = mainMessages.length > 0
-    ? getMessageDomId(mainMessages[mainMessages.length - 1])
-    : "";
 
   useLayoutEffect(() => {
     const previous = liveEdgeSnapshotRef.current;
