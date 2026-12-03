@@ -50,7 +50,7 @@ import { cn, timeToDate } from "@/lib/utils";
 import { getMessageDomId } from "@/lib/messageUtils";
 import { canScrollMessageList, isAtMessageListBottom, positionOpeningMessageList } from "@/lib/messageScroll";
 import { shouldLoadMessageContext } from "@/lib/messageNavigation";
-import { isMessagePartiallyVisible } from "@/lib/messageVisibility";
+import { isLatestMessageVisibleNow, isMessagePartiallyVisible } from "@/lib/messageVisibility";
 import { models } from "../../wailsjs/go/models";
 import { normalizeReaction, reactionMatches } from "@/lib/reactionUtils";
 import { sameUserId } from "@/lib/userIdentity";
@@ -166,7 +166,6 @@ export function MessageList({
       : 0
   );
   const readMarkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latestMessageElementRef = useRef<HTMLElement | null>(null);
   const [visibleLatestMessage, setVisibleLatestMessage] = useState<{
     conversationId: string;
     messageId: string;
@@ -564,20 +563,20 @@ export function MessageList({
     visibleLatestMessage?.conversationId === conversationId &&
     visibleLatestMessage.messageId === latestMessageId &&
     visibleLatestMessage.visible;
+  const findLatestMessageElement = useCallback(() =>
+    nativeListRef.current?.querySelector<HTMLElement>(
+      `[data-message-group-index="${displayedMessageGroups.length - 1}"] [data-message-id]`
+    ), [displayedMessageGroups.length]);
 
   useLayoutEffect(() => {
     const root = scrollerElementRef.current;
     // Observe the actual message, not its date/unread header or trailing
     // reactions. The last photo group can represent several main messages.
-    const target = nativeListRef.current?.querySelector<HTMLElement>(
-      `[data-message-group-index="${displayedMessageGroups.length - 1}"] [data-message-id]`
-    );
-    latestMessageElementRef.current = null;
+    const target = findLatestMessageElement();
     if (!isRecentTimeline || !root || !target || !latestMessageId) {
       setVisibleLatestMessage(null);
       return;
     }
-    latestMessageElementRef.current = target;
     const update = (visible: boolean) => setVisibleLatestMessage((current) =>
       current?.conversationId === conversationId && current.messageId === latestMessageId &&
       current.visible === visible
@@ -593,9 +592,10 @@ export function MessageList({
     observer.observe(target);
     return () => {
       observer.disconnect();
-      latestMessageElementRef.current = null;
     };
-  }, [conversationId, latestMessageId, displayedMessageGroups, isRecentTimeline, isLoading]);
+    // Re-arm at native focus return too: the viewport can be unchanged and
+    // WebKit need not emit a fresh intersection notification on reactivation.
+  }, [conversationId, latestMessageId, displayedMessageGroups, isRecentTimeline, isLoading, hasWindowFocus, findLatestMessageElement]);
 
   useEffect(() => {
     if (!conversationId) return;
@@ -603,7 +603,8 @@ export function MessageList({
     // Reading is independent of exact bottom alignment. Any visible part of the
     // newest message counts, even when reactions/previews still extend below.
     // A search/pin context's last row is not the conversation's newest message.
-    if (!isLatestMessageVisible) return;
+    if (!isRecentTimeline ||
+        !isLatestMessageVisibleNow(scrollerElementRef.current, findLatestMessageElement)) return;
     // Only messages already classified as main messages may be consumed here.
     // A new thread reply reaches the read store just before threadsByParent is
     // recomputed; scanning every store entry would mark it read in that gap.
@@ -630,12 +631,10 @@ export function MessageList({
     readMarkTimerRef.current = setTimeout(() => {
       readMarkTimerRef.current = null;
       if (!canReadVisibleMessages()) return;
-      const root = scrollerElementRef.current;
-      const latest = latestMessageElementRef.current;
       // Recheck synchronously: a scroll/layout change may have happened before
-      // IntersectionObserver delivered its next notification.
-      if (!root || !latest ||
-          !isMessagePartiallyVisible(root.getBoundingClientRect(), latest.getBoundingClientRect())) return;
+      // IntersectionObserver delivered its next notification. Resolve the DOM
+      // again as a focus-time refresh may have replaced the observed node.
+      if (!isLatestMessageVisibleNow(scrollerElementRef.current, findLatestMessageElement)) return;
       // Reading in Loom is a local viewport action and must not remain blocked
       // behind a provider request. Each local update also sends its individual
       // receipt; the conversation-level call is a best-effort remote cursor
@@ -653,7 +652,7 @@ export function MessageList({
         readMarkTimerRef.current = null;
       }
     };
-  }, [conversationId, latestMessageId, unreadMainMessageIdsJSON, markMessageAsRead, hasWindowFocus, focusReturnReadDeadline, isLatestMessageVisible]);
+  }, [conversationId, latestMessageId, unreadMainMessageIdsJSON, markMessageAsRead, hasWindowFocus, focusReturnReadDeadline, isLatestMessageVisible, isRecentTimeline, findLatestMessageElement]);
 
   // Older provider versions could persist unsupported wrappers as empty
   // messages. Such a message is deliberately absent from mainMessages, so
