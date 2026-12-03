@@ -178,10 +178,4 @@ function inferCodeLanguage(code: string): string | null {
   return best?.language ?? null;
 }
 
-const URL_RE = /https?:\/\/[^\s<>"'\])​]+/;
-
-/** Returns the first http/https URL found in text, or null. */
-export function extractFirstUrl(text: string): string | null {
-  const m = URL_RE.exec(text);
-  return m ? m[0].replace(/[.,;!?]+$/, "") : null;
-}
+export { extractFirstUrl } from "./linkPreviewUrl";
