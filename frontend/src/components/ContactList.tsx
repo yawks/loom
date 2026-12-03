@@ -41,6 +41,7 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
   const setShowThreads = useAppStore((state) => state.setShowThreads);
   const setSelectedThreadId = useAppStore((state) => state.setSelectedThreadId);
   const setSelectedThreadParentMessage = useAppStore((state) => state.setSelectedThreadParentMessage);
+  const conversationOpenRequestRef = useRef(0);
   const setMetaContacts = useAppStore((state) => state.setMetaContacts);
   const setCapabilities = useAppStore((state) => state.setCapabilities);
   const sortBy = useAppStore((state) => state.contactSortBy);
@@ -708,18 +709,24 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
                   !isSelected && unreadCount > 0 && "bg-sidebar-hover/60"
                 )}
                 onClick={async () => {
+                  const request = ++conversationOpenRequestRef.current;
                   // Open the oldest unread message across the main timeline and threads,
                   // regardless of the conversation list sort order.
                   setUnreadNavigationTarget(null);
                   setMessageSearchTargetId(null);
                   setSelectedThreadId(null);
                   setShowThreads(false);
+                  // Select first. Resolving unread locations must never publish a
+                  // search target into the conversation that was open before it.
+                  setSelectedContact(selectedContactForAccount);
                   if (unreadCount > 0 && conversationId) {
                     const unreadIds = Object.entries(readStateByConversation[conversationId] ?? {})
                       .filter(([key, isRead]) => !key.startsWith("_") && !isRead)
                       .map(([messageId]) => messageId);
                     try {
                       const locations = (await GetUnreadMessageLocations(conversationId, unreadIds)) ?? [];
+                      if (request !== conversationOpenRequestRef.current ||
+                          useAppStore.getState().selectedContact?.id !== selectedContactForAccount.id) return;
                       locations.forEach((location) => {
                         if (location.isFromMe) markAsReadSilently(conversationId, location.messageId);
                       });
@@ -733,8 +740,6 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
                         if (oldest.threadId) {
                           setSelectedThreadParentMessage(null);
                           setSelectedThreadId(oldest.threadId);
-                        } else {
-                          setMessageSearchTargetId(oldest.messageId);
                         }
                       } else {
                         const reaction = reactionActivities[conversationId]?.latest;
@@ -742,8 +747,6 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
                           if (reaction.threadId) {
                             setSelectedThreadParentMessage(null);
                             setSelectedThreadId(reaction.threadId);
-                          } else {
-                            setMessageSearchTargetId(reaction.messageId);
                           }
                         }
                       }
@@ -751,7 +754,6 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
                       console.error("Failed to locate oldest unread message:", error);
                     }
                   }
-                  setSelectedContact(selectedContactForAccount);
                 }}
               >
                 <div className="relative">

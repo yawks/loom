@@ -99,6 +99,7 @@
   "pinned_message_not_synced": "This old message has not been synchronized yet",
   "pinned_attachment": "Attachment",
   "historical_pin_context": "Historical context around the pinned message",
+  "historical_message_context": "Historical context around the selected message",
   "back_to_recent_messages": "Back to recent messages",
   "contacts": "Contacts",
   "conversations": "Conversations",

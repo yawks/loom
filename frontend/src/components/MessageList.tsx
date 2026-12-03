@@ -48,7 +48,8 @@ import { MessageIRCItem } from "./MessageIRCItem";
 import { CalendarClock, ChevronDown, ChevronUp, Pin, Trash2, UploadCloud } from "lucide-react";
 import { cn, timeToDate } from "@/lib/utils";
 import { getMessageDomId } from "@/lib/messageUtils";
-import { isAtMessageListBottom, openingMessageScrollTop } from "@/lib/messageScroll";
+import { canScrollMessageList, isAtMessageListBottom, positionOpeningMessageList } from "@/lib/messageScroll";
+import { shouldLoadMessageContext } from "@/lib/messageNavigation";
 import { models } from "../../wailsjs/go/models";
 import { normalizeReaction, reactionMatches } from "@/lib/reactionUtils";
 import { sameUserId } from "@/lib/userIdentity";
@@ -86,6 +87,8 @@ export function MessageList({
   const highlightMessageSearchTarget = useAppStore((state) => state.highlightMessageSearchTarget);
   const messageSearchTargetAlign = useAppStore((state) => state.messageSearchTargetAlign);
   const setMessageSearchTargetId = useAppStore((state) => state.setMessageSearchTargetId);
+  const unreadNavigationTarget = useAppStore((state) => state.unreadNavigationTarget);
+  const setUnreadNavigationTarget = useAppStore((state) => state.setUnreadNavigationTarget);
   const setShowThreads = useAppStore((state) => state.setShowThreads);
   const setSelectedThreadId = useAppStore((state) => state.setSelectedThreadId);
 
@@ -130,6 +133,14 @@ export function MessageList({
   const liveEdgeSnapshotRef = useRef<{ conversationId: string; lastMessageId: string } | null>(null);
   const presentedConversationRef = useRef<string>("");
   const scrollInitializedRef = useRef<string>('');
+  const scrollCorrectionFrameRef = useRef<number | null>(null);
+  // Keep the opening target until the reader navigates deliberately. In
+  // particular, a short unread block can grow past the viewport after previews
+  // or reactions arrive; being at the bottom initially must not lose it.
+  const openingTargetRef = useRef<{
+    messageIds: Set<string>;
+    unreadMessageId: string | null;
+  } | null>(null);
   const atBottomRef = useRef(true);
   const [atBottom, setAtBottom] = useState(true);
   // Whether the list should remain anchored to the bottom while rendered
@@ -353,6 +364,9 @@ export function MessageList({
       `[data-message-group-index="${normalized.index}"]`
     );
     if (!node) return;
+    openingTargetRef.current = null;
+    isStabilizingRef.current = false;
+    setIsStabilizing(false);
     node.scrollIntoView({
       behavior: normalized.behavior === "smooth" ? "smooth" : "auto",
       block: normalized.align === "center" ? "center" : normalized.align === "end" ? "end" : "start",
@@ -368,13 +382,15 @@ export function MessageList({
   }, [scrollToNativeIndex]);
 
   useEffect(() => {
+    // Missing from an unloaded/refetching recent page does not mean historical.
+    // Let the normal query finish before replacing it with a context window.
+    if (!shouldLoadMessageContext(messageSearchTargetId, data?.pages.length ?? 0, isFetching, displayIndexByMessageId)) return;
     if (!messageSearchTargetId) return;
     // Resolve directly instead of walking (and evicting) the entire history.
     // Invalidate stale requests on a new target, conversation change, or return
     // to recent messages so late responses cannot replace the live timeline.
     const request = ++contextRequestRef.current;
     let cancelled = false;
-    if (displayIndexByMessageId.has(messageSearchTargetId)) return;
     void queryClient.cancelQueries({ queryKey: ["messages", conversationId], exact: true })
       .then(() => {
         if (cancelled || request !== contextRequestRef.current) return null;
@@ -397,7 +413,7 @@ export function MessageList({
         showToastRef.current(String(error), "error");
       });
     return () => { cancelled = true; };
-  }, [conversationId, messageSearchTargetId, displayIndexByMessageId, queryClient, setMessageSearchTargetId, setSelectedThreadId, setShowThreads]);
+  }, [conversationId, messageSearchTargetId, displayIndexByMessageId, data?.pages.length, isFetching, queryClient, setMessageSearchTargetId, setSelectedThreadId, setShowThreads]);
 
   const currentUserName = useMemo(() => {
     if (currentUserId && participantNames.get(currentUserId)) return participantNames.get(currentUserId);
@@ -680,6 +696,7 @@ export function MessageList({
     if (presentedConversationRef.current !== conversationId) {
       presentedConversationRef.current = conversationId;
       scrollInitializedRef.current = "";
+      openingTargetRef.current = null;
       pendingAnchorRef.current = null;
       atBottomRef.current = true;
       isStabilizingRef.current = true;
@@ -691,15 +708,91 @@ export function MessageList({
     if (scrollInitializedRef.current === conversationId) return;
     if (!virtuosoRef.current || !scrollerElementRef.current) return;
     scrollInitializedRef.current = conversationId;
+    openingTargetRef.current = {
+      messageIds: new Set(mainMessages.map(getMessageDomId)),
+      unreadMessageId: null,
+    };
     const scroller = scrollerElementRef.current;
-    scroller.scrollTop = openingMessageScrollTop(scroller.scrollHeight, scroller.clientHeight);
+    positionOpeningMessageList(scroller);
   }, [conversationId, mainMessages.length, displayedMessageGroups.length, isLoading, isFetching]);
 
   const correctBottomImmediately = useCallback(() => {
-    const el = scrollerElementRef.current;
-    if (!el || !isStabilizingRef.current) return;
-    el.scrollTop = openingMessageScrollTop(el.scrollHeight, el.clientHeight);
+    const correct = () => {
+      const el = scrollerElementRef.current;
+      const opening = openingTargetRef.current;
+      if (!el || (!opening && !isStabilizingRef.current)) return;
+      const row = opening?.unreadMessageId
+        ? Array.from(nativeListRef.current?.querySelectorAll<HTMLElement>("[data-anchor-message-id]") ?? [])
+          .find((node) => node.dataset.anchorMessageId === opening.unreadMessageId)
+        : undefined;
+      // Start at the unread divider, not at the row's date/pin header. Use live
+      // geometry: offsetTop is relative to an offset parent, not the viewport.
+      const target = row?.querySelector<HTMLElement>("[data-unread-divider]") ??
+        row?.querySelector<HTMLElement>("[data-message-id]") ?? row;
+      const bottom = positionOpeningMessageList(el, target);
+      atBottomRef.current = bottom;
+      // Intent must survive a temporarily stale layout/scroll measurement.
+      // Only a tall unread block or deliberate navigation releases the bottom.
+      const followingBottom = !target || bottom;
+      isStabilizingRef.current = followingBottom;
+      setAtBottom(bottom);
+      setIsStabilizing(followingBottom);
+    };
+    correct();
+    // ResizeObserver/layout effects may run before WebKit has applied all
+    // descendant layout changes. Verify again next frame, without starting a
+    // perpetual animation loop. The intent check also cancels this on user input.
+    if (scrollCorrectionFrameRef.current === null) {
+      scrollCorrectionFrameRef.current = requestAnimationFrame(() => {
+        scrollCorrectionFrameRef.current = null;
+        correct();
+      });
+    }
   }, []);
+
+  useLayoutEffect(() => {
+    const opening = openingTargetRef.current;
+    // Read classification and the divider can appear one commit after the
+    // messages. Only accept a boundary from the opening snapshot, never a new
+    // arrival in an already open conversation.
+    if (opening && displayedFirstUnreadMessageId &&
+        opening.messageIds.has(displayedFirstUnreadMessageId) &&
+        !opening.unreadMessageId) {
+      opening.unreadMessageId = displayedFirstUnreadMessageId;
+    }
+    correctBottomImmediately();
+  }, [conversationId, displayedFirstUnreadMessageId, separatorDismissed, isTypingInInput, correctBottomImmediately]);
+
+  // Normal unread navigation is not a search/pin context. Load older pages if
+  // necessary, preserving the recent timeline and its opening alignment rules.
+  useLayoutEffect(() => {
+    const target = unreadNavigationTarget;
+    if (!target || target.conversationId !== conversationId || target.threadId) return;
+    const groupIndex = displayIndexByMessageId.get(target.messageId);
+    if (groupIndex !== undefined) {
+      setUnreadBoundary({
+        conversationId,
+        firstMessageId: target.messageId,
+        count: Math.max(1, unreadMessageIds.length),
+      });
+      const opening = openingTargetRef.current;
+      if (opening) {
+        const groupId = getMessageDomId(displayedMessageGroups[groupIndex].message);
+        opening.messageIds.add(groupId);
+        opening.unreadMessageId = groupId;
+        correctBottomImmediately();
+      }
+      setUnreadNavigationTarget(null);
+      return;
+    }
+    if (!hasNextPage && data?.pages.length) {
+      setUnreadNavigationTarget(null);
+      return;
+    }
+    if (!data?.pages.length || isFetching || historyFetchInFlightRef.current) return;
+    historyFetchInFlightRef.current = true;
+    void fetchNextPage().finally(() => { historyFetchInFlightRef.current = false; });
+  }, [conversationId, unreadNavigationTarget, displayIndexByMessageId, displayedMessageGroups, unreadMessageIds.length, data?.pages.length, hasNextPage, isFetching, fetchNextPage, setUnreadNavigationTarget, correctBottomImmediately]);
 
   // Re-anchor to bottom when a pending message is added or confirmed.
   // Keep the live-edge intent through the optimistic→confirmed transition.
@@ -721,6 +814,7 @@ export function MessageList({
     atBottomRef.current = true;
     setIsStabilizing(true);
     setAtBottom(true);
+    openingTargetRef.current = null;
     pendingAnchorRef.current = null;
     correctBottomImmediately();
   }, [hasPendingMessage, conversationId, mainMessages.length, correctBottomImmediately]);
@@ -766,9 +860,20 @@ export function MessageList({
     // The scroller can mount after the message data effect has run (notably
     // when replacing the loading state). Honour the opening/send live-edge
     // intent as soon as the actual viewport exists.
-    if (isStabilizingRef.current) correctBottomImmediately();
+    if (openingTargetRef.current || isStabilizingRef.current) correctBottomImmediately();
 
     const stopFollowingBottom = () => {
+      // Wheel/touch/key input does not imply a scroll. For a short conversation
+      // no scroll event will fire to repair a false "away from bottom" state.
+      // Keep the opening anchor too: a late preview may still make it overflow.
+      if (!canScrollMessageList(el.scrollHeight, el.clientHeight)) {
+        atBottomRef.current = true;
+        isStabilizingRef.current = true;
+        setAtBottom(true);
+        setIsStabilizing(true);
+        return;
+      }
+      openingTargetRef.current = null;
       // Record the user's intent immediately, before the browser dispatches
       // the resulting scroll event. An incoming message can otherwise land
       // between wheel/touch input and scroll and incorrectly pull the user
@@ -780,9 +885,11 @@ export function MessageList({
     };
     const handleWheel = (event: WheelEvent) => {
       if (event.deltaY < 0) stopFollowingBottom();
+      else if (event.deltaY > 0) openingTargetRef.current = null;
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (["ArrowUp", "PageUp", "Home"].includes(event.key)) stopFollowingBottom();
+      else if (["ArrowDown", "PageDown", "End", " "].includes(event.key)) openingTargetRef.current = null;
     };
     const handlePointerDown = (event: PointerEvent) => {
       // Pointer events whose target is the scroller itself are scrollbar
@@ -800,13 +907,18 @@ export function MessageList({
       setIsStabilizing(true);
     };
     const resizeObserver = new ResizeObserver(() => {
-      if (isStabilizingRef.current) correctBottomImmediately();
+      if (openingTargetRef.current || isStabilizingRef.current) correctBottomImmediately();
       else restoreVisibleAnchor();
     });
     resizeObserver.observe(el);
     const observeFrame = requestAnimationFrame(() => {
       const itemList = nativeListRef.current;
-      if (itemList) resizeObserver.observe(itemList);
+      if (itemList) {
+        resizeObserver.observe(itemList);
+        // Individual rows can redistribute height without changing the list's
+        // total height (notably when the viewport is not full yet).
+        itemList.querySelectorAll("[data-message-group-index]").forEach((row) => resizeObserver.observe(row));
+      }
     });
 
     el.addEventListener("wheel", handleWheel, { passive: true });
@@ -828,6 +940,7 @@ export function MessageList({
 
   useEffect(() => () => {
     scrollerCleanupRef.current?.();
+    if (scrollCorrectionFrameRef.current !== null) cancelAnimationFrame(scrollCorrectionFrameRef.current);
   }, []);
 
   const latestMessageId = mainMessages.length > 0
@@ -860,7 +973,7 @@ export function MessageList({
   }, [conversationId, latestMessageId, correctBottomImmediately]);
 
   useLayoutEffect(() => {
-    if (isStabilizingRef.current) correctBottomImmediately();
+    if (openingTargetRef.current || isStabilizingRef.current) correctBottomImmediately();
     else restoreVisibleAnchor();
   }, [displayedMessageGroups, correctBottomImmediately, restoreVisibleAnchor]);
 
@@ -875,11 +988,20 @@ export function MessageList({
     const row = nativeListRef.current?.querySelector<HTMLElement>(`[data-message-group-index="${index}"]`);
     const scroller = scrollerElementRef.current;
     if (!row || !scroller) return;
+    openingTargetRef.current = null;
     isStabilizingRef.current = false;
     atBottomRef.current = false;
     setIsStabilizing(false);
     setAtBottom(false);
     row.scrollIntoView({ block: pinId ? "center" : messageSearchTargetAlign, behavior: "instant" });
+    // A short conversation may not scroll at all. Derive read/button state
+    // from the resulting viewport instead of waiting for a scroll event that
+    // will never fire in that case.
+    const bottom = isAtMessageListBottom(scroller.scrollHeight, scroller.scrollTop, scroller.clientHeight);
+    atBottomRef.current = bottom;
+    isStabilizingRef.current = bottom;
+    setAtBottom(bottom);
+    setIsStabilizing(bottom);
     setHighlightedTargetRow(!pinId && highlightMessageSearchTarget ? row : null);
     pendingAnchorRef.current = {
       messageId,
@@ -904,7 +1026,7 @@ export function MessageList({
     if (!el) return;
     // A growing preview can fire scroll before ResizeObserver runs. Only an
     // explicit user gesture cancels bottom-following; layout changes must not.
-    if (isStabilizingRef.current) correctBottomImmediately();
+    if (openingTargetRef.current || isStabilizingRef.current) correctBottomImmediately();
     const isNowAtBottom = isAtMessageListBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
     atBottomRef.current = isNowAtBottom;
     setAtBottom(isNowAtBottom);
@@ -912,9 +1034,9 @@ export function MessageList({
       isStabilizingRef.current = true;
       setIsStabilizing(true);
     } else {
-      isStabilizingRef.current = false;
-      setIsStabilizing(false);
-      saveVisibleAnchor();
+      // A programmatic correction can still be settling. Do not interpret that
+      // intermediate scroll event as the reader leaving the live edge.
+      if (!openingTargetRef.current) saveVisibleAnchor();
     }
     if (el.scrollTop <= el.clientHeight) handleStartReached();
   }, [correctBottomImmediately, handleStartReached, saveVisibleAnchor]);
@@ -1029,6 +1151,7 @@ export function MessageList({
 
   const closeHistoricalContext = useCallback(async () => {
     const request = ++contextRequestRef.current;
+    openingTargetRef.current = null;
     setMessageSearchTargetId(null);
     setPendingPinId(null);
     pendingAnchorRef.current = null;
@@ -1207,7 +1330,7 @@ export function MessageList({
         />
         {historicalContext && (
           <div className="z-20 flex items-center justify-between border-b bg-muted px-4 py-2 text-sm">
-            <span>{t("historical_pin_context")}</span>
+            <span>{t("historical_message_context")}</span>
             <Button variant="outline" size="sm" onClick={closeHistoricalContext}>{t("back_to_recent_messages")}</Button>
           </div>
         )}
@@ -1352,6 +1475,7 @@ export function MessageList({
                   void closeHistoricalContext();
                   return;
                 }
+                openingTargetRef.current = null;
                 pendingAnchorRef.current = null;
                 isStabilizingRef.current = true;
                 setIsStabilizing(true);
