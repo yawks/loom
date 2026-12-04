@@ -1,6 +1,7 @@
 package googlemessages
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"sort"
@@ -105,7 +106,7 @@ func (p *Provider) GetConversationIdentities(conversationID string) (*core.Conve
 	if client == nil {
 		return nil, fmt.Errorf("not connected")
 	}
-	conversation, err := client.GetConversation(core.StripConvID(conversationID))
+	conversation, err := client.GetConversation(context.Background(), core.StripConvID(conversationID))
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,7 @@
 package googlemessages
 
 import (
+	"context"
 	"fmt"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -30,11 +31,11 @@ func TestLiveLineDiagnostic(t *testing.T) {
 			p.updateSIMCards(settings)
 		}
 	})
-	if err := p.client.Connect(); err != nil {
+	if err := p.client.Connect(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	defer p.client.Disconnect()
-	response, err := p.client.ListConversations(12, gmproto.ListConversationsRequest_INBOX)
+	response, err := p.client.ListConversations(context.Background(), &gmproto.ListConversationsRequest{Count: 12, Folder: gmproto.ListConversationsRequest_INBOX})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +43,7 @@ func TestLiveLineDiagnostic(t *testing.T) {
 	var incoming, outgoing, incomingPayload, outgoingPayload, incomingKnownLocalPayload, incomingLocalNumber, outgoingLocalNumber, incomingSomeIntMatch int
 	for _, conversation := range response.GetConversations() {
 		p.rememberConversationSIM(conversation)
-		messages, err := p.client.FetchMessages(conversation.GetConversationID(), 10, nil)
+		messages, err := p.client.FetchMessages(context.Background(), conversation.GetConversationID(), 10, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

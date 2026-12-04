@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 	"go.mau.fi/mautrix-gmessages/pkg/libgm"
 	"go.mau.fi/mautrix-gmessages/pkg/libgm/events"
 	"go.mau.fi/mautrix-gmessages/pkg/libgm/gmproto"
+	"go.mau.fi/util/exhttp"
 	"gorm.io/gorm"
 )
 
@@ -82,7 +84,7 @@ func (p *Provider) Init(config core.ProviderConfig) error {
 func (p *Provider) newClientLocked() {
 	p.simCards = nil
 	p.simSettingsKnown = false
-	p.client = libgm.NewClient(p.auth, nil, zerolog.Nop())
+	p.client = libgm.NewClient(p.auth, nil, zerolog.Nop(), exhttp.SensibleClientSettings)
 	p.client.SetEventHandler(p.handleLibGMEvent)
 }
 
@@ -124,7 +126,7 @@ func (p *Provider) Connect() error {
 		return fmt.Errorf("%s: provider is not initialized", providerID)
 	}
 	if p.auth.Browser != nil && len(p.auth.TachyonAuthToken) > 0 {
-		if err := p.client.Connect(); err != nil {
+		if err := p.client.Connect(context.Background()); err != nil {
 			return fmt.Errorf("%s: connect: %w", providerID, err)
 		}
 		return nil
@@ -165,7 +167,7 @@ func (p *Provider) syncHistory(since time.Time, auditAll bool) error {
 		return fmt.Errorf("%s: not authenticated", providerID)
 	}
 	p.emit(core.SyncStatusEvent{InstanceID: instance, Status: core.SyncStatusFetchingContacts, Message: "Fetching Google Messages conversations", Progress: 0})
-	response, err := client.ListConversations(1000, gmproto.ListConversationsRequest_INBOX)
+	response, err := client.ListConversations(context.Background(), &gmproto.ListConversationsRequest{Count: 1000, Folder: gmproto.ListConversationsRequest_INBOX})
 	if err != nil {
 		p.emit(core.SyncStatusEvent{InstanceID: instance, Status: core.SyncStatusError, Message: "Unable to fetch Google Messages conversations", Progress: -1})
 		return fmt.Errorf("%s: list conversations: %w", providerID, err)
@@ -308,7 +310,7 @@ func (p *Provider) GetContacts() ([]models.LinkedAccount, error) {
 	if client == nil || !p.IsAuthenticated() {
 		return nil, fmt.Errorf("%s: not authenticated", providerID)
 	}
-	response, err := client.ListConversations(1000, gmproto.ListConversationsRequest_INBOX)
+	response, err := client.ListConversations(context.Background(), &gmproto.ListConversationsRequest{Count: 1000, Folder: gmproto.ListConversationsRequest_INBOX})
 	if err != nil {
 		return nil, fmt.Errorf("%s: list conversations: %w", providerID, err)
 	}
@@ -328,7 +330,7 @@ func (p *Provider) GetGroupParticipants(conversationID string) ([]models.GroupPa
 	if client == nil || !p.IsAuthenticated() {
 		return nil, fmt.Errorf("%s: not authenticated", providerID)
 	}
-	remote, err := client.GetConversation(core.StripConvID(conversationID))
+	remote, err := client.GetConversation(context.Background(), core.StripConvID(conversationID))
 	if err != nil {
 		return nil, fmt.Errorf("%s: get conversation participants: %w", providerID, err)
 	}
@@ -361,7 +363,7 @@ func (p *Provider) GetContactProfile(contactID string) (models.ContactProfile, e
 		return models.ContactProfile{}, fmt.Errorf("%s: not authenticated", providerID)
 	}
 	if !strings.HasPrefix(contactID, participantPrefix) {
-		conversation, err := client.GetConversation(core.StripConvID(contactID))
+		conversation, err := client.GetConversation(context.Background(), core.StripConvID(contactID))
 		if err != nil {
 			return models.ContactProfile{}, err
 		}
@@ -378,7 +380,7 @@ func (p *Provider) GetContactProfile(contactID string) (models.ContactProfile, e
 		return models.ContactProfile{UserID: contactID, ProviderInstanceID: instance, Protocol: providerID, DisplayName: conversation.GetName()}, nil
 	}
 	rawID := strings.TrimPrefix(contactID, participantPrefix)
-	response, err := client.ListConversations(1000, gmproto.ListConversationsRequest_INBOX)
+	response, err := client.ListConversations(context.Background(), &gmproto.ListConversationsRequest{Count: 1000, Folder: gmproto.ListConversationsRequest_INBOX})
 	if err != nil {
 		return models.ContactProfile{}, err
 	}
@@ -438,7 +440,7 @@ func (p *Provider) GetConversationHistory(conversationID string, limit int, befo
 	messages := make([]models.Message, 0, min(maxMessages, 200))
 	dmSenderName := p.dmSenderName(conversationID)
 	for len(messages) < maxMessages {
-		response, err := client.FetchMessages(conversationID, pageSize, cursor)
+		response, err := client.FetchMessages(context.Background(), conversationID, pageSize, cursor)
 		if err != nil {
 			return nil, fmt.Errorf("%s: fetch messages for %s: %w", providerID, conversationID, err)
 		}
@@ -880,6 +882,17 @@ func (p *Provider) mediaAttachmentsJSON(remote *gmproto.Message) string {
 	return string(data)
 }
 
+func downloadGoogleMessagesMedia(client *libgm.Client, mediaID string, key []byte) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	stream, err := client.DownloadMedia(ctx, mediaID, key)
+	if err != nil {
+		return nil, err
+	}
+	defer stream.Close()
+	return io.ReadAll(stream)
+}
+
 func (p *Provider) downloadMediaAttachment(client *libgm.Client, messageID string, media *gmproto.MediaContent) (models.Attachment, error) {
 	mimeType := media.GetMimeType()
 	mediaType := libgm.FormatToMediaType[media.GetFormat()]
@@ -928,7 +941,7 @@ func (p *Provider) downloadMediaAttachment(client *libgm.Client, messageID strin
 	}
 	if _, err := os.Stat(cachePath); os.IsNotExist(err) {
 		if len(data) == 0 {
-			data, err = client.DownloadMedia(mediaID, decryptionKey)
+			data, err = downloadGoogleMessagesMedia(client, mediaID, decryptionKey)
 			if err != nil {
 				return models.Attachment{}, err
 			}
@@ -946,7 +959,7 @@ func (p *Provider) downloadMediaAttachment(client *libgm.Client, messageID strin
 		extension := filepath.Ext(cachePath)
 		thumbnailPath := strings.TrimSuffix(cachePath, extension) + ".thumb" + extension
 		if _, err := os.Stat(thumbnailPath); os.IsNotExist(err) {
-			if data, err := client.DownloadMedia(media.GetThumbnailMediaID(), media.GetThumbnailDecryptionKey()); err == nil {
+			if data, err := downloadGoogleMessagesMedia(client, media.GetThumbnailMediaID(), media.GetThumbnailDecryptionKey()); err == nil {
 				_ = os.WriteFile(thumbnailPath, data, 0600)
 			}
 		}
@@ -976,7 +989,7 @@ func (p *Provider) requestFullMedia(client *libgm.Client, messageID, actionMessa
 			delete(p.fullMediaRequests, requestID)
 			p.mu.Unlock()
 		}()
-		if _, err := client.GetFullSizeImage(messageID, actionMessageID); err != nil {
+		if _, err := client.GetFullSizeImage(context.Background(), messageID, actionMessageID); err != nil {
 			log.Printf("[%s] unable to request full media for message %s: %v", providerID, messageID, err)
 		}
 	}()
@@ -1024,7 +1037,7 @@ func (p *Provider) MarkMessageAsRead(conversationID, messageID string) error {
 	// Conversation IDs stored by Loom are namespaced with the provider instance,
 	// while Google Messages expects its original conversation ID on the wire.
 	rawConvID := core.StripConvID(conversationID)
-	if err := client.MarkRead(rawConvID, messageID); err != nil {
+	if err := client.MarkRead(context.Background(), rawConvID, messageID); err != nil {
 		return fmt.Errorf("%s: mark message as read: %w", providerID, err)
 	}
 	return nil
@@ -1041,7 +1054,7 @@ func (p *Provider) MarkConversationAsRead(conversationID string) error {
 		return fmt.Errorf("%s: conversation ID is required", providerID)
 	}
 	rawConvID := core.StripConvID(conversationID)
-	response, err := client.FetchMessages(rawConvID, 1, nil)
+	response, err := client.FetchMessages(context.Background(), rawConvID, 1, nil)
 	if err != nil {
 		return fmt.Errorf("%s: fetch latest message for read marker: %w", providerID, err)
 	}
@@ -1079,7 +1092,7 @@ func (p *Provider) CreatePhoneConversation(phoneNumber string) (*models.Conversa
 	if client == nil || !p.IsAuthenticated() {
 		return nil, fmt.Errorf("%s: not authenticated", providerID)
 	}
-	response, err := client.GetOrCreateConversation(&gmproto.GetOrCreateConversationRequest{
+	response, err := client.GetOrCreateConversation(context.Background(), &gmproto.GetOrCreateConversationRequest{
 		Numbers: []*gmproto.ContactNumber{{MysteriousInt: 2, Number: phoneNumber, Number2: phoneNumber}},
 	})
 	if err != nil {
@@ -1149,7 +1162,7 @@ func (p *Provider) sendMessage(conversationID, text string, file *core.Attachmen
 	if client == nil || !p.IsAuthenticated() {
 		return nil, fmt.Errorf("%s: not authenticated", providerID)
 	}
-	conversation, err := client.GetConversation(rawConvID)
+	conversation, err := client.GetConversation(context.Background(), rawConvID)
 	if err != nil {
 		return nil, fmt.Errorf("%s: get conversation for sending: %w", providerID, err)
 	}
@@ -1167,7 +1180,7 @@ func (p *Provider) sendMessage(conversationID, text string, file *core.Attachmen
 		if mimeType == "" {
 			mimeType = "application/octet-stream"
 		}
-		media, err := client.UploadMedia(file.Data, file.FileName, mimeType)
+		media, err := client.UploadMedia(context.Background(), file.Data, file.FileName, mimeType)
 		if err != nil {
 			return nil, fmt.Errorf("%s: upload attachment: %w", providerID, err)
 		}
@@ -1185,7 +1198,7 @@ func (p *Provider) sendMessage(conversationID, text string, file *core.Attachmen
 	if quotedMessageID != "" {
 		request.Reply = &gmproto.ReplyPayload{MessageID: quotedMessageID}
 	}
-	response, err := client.SendMessage(request)
+	response, err := client.SendMessage(context.Background(), request)
 	if err != nil {
 		return nil, fmt.Errorf("%s: send message: %w", providerID, err)
 	}
@@ -1220,11 +1233,11 @@ func (p *Provider) sendReaction(conversationID, messageID, emoji string, action 
 	if client == nil || !p.IsAuthenticated() {
 		return fmt.Errorf("%s: not authenticated", providerID)
 	}
-	conversation, err := client.GetConversation(conversationID)
+	conversation, err := client.GetConversation(context.Background(), conversationID)
 	if err != nil {
 		return fmt.Errorf("%s: get conversation for reaction: %w", providerID, err)
 	}
-	response, err := client.SendReaction(&gmproto.SendReactionRequest{MessageID: messageID, ReactionData: gmproto.MakeReactionData(emoji), Action: action, SIMPayload: conversation.GetSimCard().GetSIMData().GetSIMPayload()})
+	response, err := client.SendReaction(context.Background(), &gmproto.SendReactionRequest{MessageID: messageID, ReactionData: gmproto.MakeReactionData(emoji), Action: action, SIMPayload: conversation.GetSimCard().GetSIMData().GetSIMPayload()})
 	if err != nil {
 		return fmt.Errorf("%s: send reaction: %w", providerID, err)
 	}
@@ -1244,7 +1257,7 @@ func (p *Provider) DeleteMessage(conversationID, messageID string) error {
 	if client == nil || !p.IsAuthenticated() {
 		return fmt.Errorf("%s: not authenticated", providerID)
 	}
-	response, err := client.DeleteMessage(messageID)
+	response, err := client.DeleteMessage(context.Background(), messageID)
 	if err != nil {
 		return fmt.Errorf("%s: delete message: %w", providerID, err)
 	}
@@ -1279,7 +1292,7 @@ func (p *Provider) StartGoogleAccountPairing(cookieJSON string) (string, error) 
 		p.auth.SetCookies(nil)
 		return "", fmt.Errorf("%s: verify Google session: %w", providerID, err)
 	}
-	emoji, pairing, err := p.client.StartGaiaPairing(ctx)
+	emoji, pairing, err := p.client.StartGaiaPairing(ctx, context.Background())
 	if err != nil {
 		p.auth.SetCookies(nil)
 		return "", fmt.Errorf("%s: start Google account pairing: %w", providerID, err)
@@ -1325,7 +1338,7 @@ func (p *Provider) CompleteGoogleAccountPairing() error {
 	if err != nil {
 		return fmt.Errorf("%s: save Google session: %w", providerID, err)
 	}
-	if err := reconnectedClient.Connect(); err != nil {
+	if err := reconnectedClient.Connect(context.Background()); err != nil {
 		return fmt.Errorf("%s: connect completed Google session: %w", providerID, err)
 	}
 	return nil
