@@ -650,6 +650,29 @@ func (a *App) startup(ctx context.Context) {
 		},
 	}, func() core.Provider { return providers.NewSignalProvider() })
 
+	a.providerManager.RegisterProvider("deltachat", core.ProviderInfo{
+		ID:          "deltachat",
+		Name:        "Delta Chat",
+		Description: "Reuse an existing encrypted Delta Chat profile by importing its backup",
+		ConfigSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"backup_path": map[string]interface{}{
+					"type": "string", "title": "Existing profile backup",
+					"description": "Export your profile from Delta Chat (Settings → Chats → Export backup), then enter the full local path. Includes existing messages, contacts and encryption keys. Only needed for the first import.",
+				},
+				"backup_passphrase": map[string]interface{}{
+					"type": "string", "format": "password", "title": "Backup password",
+					"description": "Password shown when exporting the backup. Used only during import, never saved in Loom's configuration.",
+				},
+				"engine_path": map[string]interface{}{
+					"type": "string", "title": "Engine executable (optional)",
+					"description": "Path to deltachat-rpc-server 2.56.0. Leave empty to use the bundled or locally installed engine.",
+				},
+			},
+		},
+	}, func() core.Provider { return providers.NewDeltaChatProvider() })
+
 	a.providerManager.RegisterProvider("slack", core.ProviderInfo{
 		ID:          "slack",
 		Name:        "Slack",

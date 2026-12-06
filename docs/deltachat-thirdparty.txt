@@ -1,0 +1,24 @@
+Delta Chat / Chatmail third-party components
+
+Loom includes the unmodified official deltachat-rpc-server 2.56.0 executable.
+Chatmail Core is copyright 2019 Bjoern Petersen and contributors and is
+distributed under the Mozilla Public License, version 2.0.
+
+Corresponding source and original notices:
+https://github.com/chatmail/core/tree/v2.56.0
+https://github.com/chatmail/core/blob/v2.56.0/LICENSE
+
+Loom also uses the Chatmail Go RPC client 2.56.0 under MPL-2.0:
+https://github.com/chatmail/rpc-client-go/tree/v2.56.0
+https://github.com/chatmail/rpc-client-go/blob/v2.56.0/LICENSE
+
+License text: https://mozilla.org/MPL/2.0/
+
+These components retain their own licenses; Loom's MIT license does not replace
+them. No modifications to the upstream components are included.
+
+The Delta Chat logo (frontend/src/assets/delta-chat.svg) is copied unmodified
+from the official Delta Chat website repository, licensed GPL-3.0-or-later:
+https://github.com/deltachat/deltachat-pages/blob/main/assets/logos/delta-chat.svg
+https://github.com/deltachat/deltachat-pages/blob/main/LICENSE
+The logo identifies the supported service; it does not imply endorsement.

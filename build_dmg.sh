@@ -17,6 +17,25 @@ if [[ ! -d "$APP_PATH" ]]; then
   exit 1
 fi
 
+echo "==> Bundling Delta Chat engine..."
+RESOURCES="${APP_PATH}/Contents/Resources"
+mkdir -p "$RESOURCES"
+if [[ "$ARCH" == "universal" ]]; then
+  ENGINE_STAGE=$(mktemp -d)
+  python3 scripts/install-deltachat.py --os darwin --arch arm64 --output "$ENGINE_STAGE/arm64"
+  python3 scripts/install-deltachat.py --os darwin --arch amd64 --output "$ENGINE_STAGE/amd64"
+  lipo -create "$ENGINE_STAGE/arm64" "$ENGINE_STAGE/amd64" -output "$RESOURCES/deltachat-rpc-server"
+  rm "$ENGINE_STAGE/arm64" "$ENGINE_STAGE/amd64"
+  rmdir "$ENGINE_STAGE"
+else
+  python3 scripts/install-deltachat.py --os darwin --arch "$ARCH" --output "$RESOURCES/deltachat-rpc-server"
+fi
+cp docs/deltachat-thirdparty.txt "$RESOURCES/DeltaChat-NOTICE.txt"
+# Resource changes invalidate the signature emitted by Wails.
+SIGN_IDENTITY="${LOOM_CODESIGN_IDENTITY:--}"
+codesign --force --sign "$SIGN_IDENTITY" "$RESOURCES/deltachat-rpc-server"
+codesign --force --deep --preserve-metadata=entitlements,requirements,flags --sign "$SIGN_IDENTITY" "$APP_PATH"
+
 echo "==> Creating DMG..."
 STAGING=$(mktemp -d)
 trap 'rm -rf "$STAGING"' EXIT

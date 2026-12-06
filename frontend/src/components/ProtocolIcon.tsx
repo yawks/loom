@@ -1,4 +1,5 @@
 import { MessageCircle, TestTube } from "lucide-react";
+import deltaChatIcon from "@/assets/delta-chat.svg";
 import googleChatIcon from "@/assets/google-chat.svg";
 import googleMessagesIcon from "@/assets/google-messages.svg";
 
@@ -10,6 +11,10 @@ interface ProtocolIconProps {
 
 export function ProtocolIcon({ protocol, className = "", size = 20 }: ProtocolIconProps) {
   const protocolLower = protocol.toLowerCase();
+
+  if (protocolLower === "deltachat") {
+    return <img src={deltaChatIcon} alt="Delta Chat" className={className} width={size} height={size} />;
+  }
 
   if (protocolLower === "signal") {
     return (

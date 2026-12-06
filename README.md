@@ -2,15 +2,15 @@
 
 > **Note:** This is a vibecoded project — built fast, iterated freely, and shaped by experimentation rather than a formal spec.
 
-Loom is a desktop application that brings multiple messaging services into a single interface. Connect WhatsApp, Slack, Microsoft Teams, Google Chat, and Google Messages, and manage all your conversations from one place. Loom focuses on text messaging and **does not support making or receiving audio calls**.
+Loom is a desktop application that brings multiple messaging services into a single interface. Connect WhatsApp, Slack, Microsoft Teams, Google Chat, Google Messages, and Delta Chat, and manage all your conversations from one place. Loom focuses on text messaging and **does not support making or receiving audio calls**.
 
 ---
 
 ## How it works
 
-Loom runs entirely on your machine. There is **no intermediate server** — unlike bridge-based approaches (such as a Matrix homeserver), the app connects directly to each messaging service using their native protocols or APIs. Your messages are never routed through a third-party relay.
+Loom runs entirely on your machine. There is **no Loom-hosted intermediate server** — unlike bridge-based approaches (such as a Matrix homeserver), the app connects directly to each messaging service using their native protocols or APIs. Each service still uses its own infrastructure: Delta Chat, for example, transports encrypted messages through its configured chatmail relays.
 
-When you add a new account, Loom fetches a few dozen recent messages to give you immediate context. On subsequent launches, it picks up where it left off: messages received since the last session are synced automatically.
+When you add a new account, Loom fetches recent messages to give you immediate context. Delta Chat instead restores the history included in your existing profile backup, without the usual lookback limit. On subsequent launches, Loom picks up where it left off, subject to each service's history availability and retention limits.
 
 ---
 
@@ -25,23 +25,23 @@ When you add a new account, Loom fetches a few dozen recent messages to give you
 
 ## Supported providers
 
-| Feature | WhatsApp | Slack | Teams | Google Chat | Google Messages |
-|---|:---:|:---:|:---:|:---:|:---:|
-| Send / receive messages | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Threads / replies | — | ✓ | ✓ | ✓ | — |
-| Reactions | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Custom emoji | — | ✓ | — | — | — |
-| Typing indicator | ✓ | ✓ | ✓ | — | — |
-| Group / channel management | ✓ | ✓ | ✓ | ✓ | — |
-| Edit message | ✓ | ✓ | ✓ | ✓ | — |
-| Delete message | ✓ | ✓ | ✓ | ✓ | ✓ |
-| File attachments & inline media | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Shared locations | ✓¹ | — | — | — | — |
-| Read receipts | ✓ | — | ✓ | — | ✓³ |
-| Contact presence | ✓ | ✓ | ✓ | — | — |
-| Pinned messages | Personal | Shared | Shared | Preview² | — |
-| Pin / mute conversations | ✓ | — | — | — | — |
-| QR code authentication | ✓ | — | — | — | — |
+| Feature | WhatsApp | Slack | Teams | Google Chat | Google Messages | Delta Chat |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| Send / receive messages | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Threads / replies | — | ✓ | ✓ | ✓ | — | Quoted replies⁴ |
+| Reactions | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| Custom emoji | — | ✓ | — | — | — | — |
+| Typing indicator | ✓ | ✓ | ✓ | — | — | — |
+| Group / channel management | ✓ | ✓ | ✓ | ✓ | — | — |
+| Edit message | ✓ | ✓ | ✓ | ✓ | — | — |
+| Delete message | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| File attachments & inline media | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Shared locations | ✓¹ | — | — | — | — | — |
+| Read receipts | ✓ | — | ✓ | — | ✓³ | Send only⁵ |
+| Contact presence | ✓ | ✓ | ✓ | — | — | — |
+| Pinned messages | Personal | Shared | Shared | Preview² | — | — |
+| Pin / mute conversations | ✓ | — | — | — | — | — |
+| QR code authentication | ✓ | — | — | — | — | — |
 
 **Teams — authentication:** uses Microsoft's browser-based device-code flow. Loom opens a browser, fills in the temporary code and lets Microsoft handle credentials, MFA and Conditional Access. Passwords and browser cookies are not stored by Loom.
 
@@ -98,6 +98,43 @@ the endpoint.
 
 ³ Google Messages read confirmation is available when Google reports the RCS
 message as displayed; SMS/MMS conversations do not provide the same read state.
+
+⁴ Delta Chat supports quoted replies, not separate discussion threads.
+
+⁵ Delta Chat sends read acknowledgements through the official engine; displaying
+per-recipient delivery/read receipts is not implemented in this integration.
+
+### Delta Chat — reuse an existing profile
+
+Delta Chat support uses the official Rust engine through the Go RPC client,
+both pinned to **2.56.0**. The engine runs as a local subprocess over
+stdin/stdout; no local HTTP server or Rust toolchain is required.
+
+1. In the official Delta Chat app, export your **profile backup** from
+   **Settings → Chats → Export backup** (wording varies by platform).
+2. Keep the backup password shown during export.
+3. In Loom's account settings, add **Delta Chat**, enter the backup's absolute
+   local file path and its password, then save.
+
+Loom imports the encryption keys, contacts, existing direct/group conversations
+(including archived chats), and messages present in the backup. It does **not**
+create a new account. The official client and Loom then share **the same profile
+and conversations**; they are not isolated identities. The backup password and
+path are not saved in Loom's provider configuration, and the source backup is
+not modified. Email credentials alone cannot restore the keys or old history.
+
+This first version supports receiving messages, sending text/files, and quoted
+replies in existing conversations. Account creation, device-link QR pairing,
+contact/group creation, reactions, editing, remote deletion actions and webxdc
+are not yet supported. Sending to unencrypted conversations is refused.
+Messages absent from both the backup and the relay cannot be recovered.
+
+**Privacy:** decrypted messages are stored in Loom's local SQLite database.
+Transport encryption does not protect those local copies, attachments, external
+backups or optional AI processing. Disappearing messages are not a guarantee of
+secure local erasure.
+
+See the [Delta Chat setup, storage and limitations guide](docs/deltachat.md).
 
 ### Pinned messages
 
@@ -178,12 +215,15 @@ archived instead; Loom performs that fallback automatically.
 
 ### Protocol libraries
 
-The protocol layer relies on the excellent [mau.fi](https://mau.fi/) libraries:
+The protocol layer relies on these libraries, including the excellent
+[mau.fi](https://mau.fi/) ecosystem:
 
 - [whatsmeow](https://github.com/tulir/whatsmeow) — WhatsApp
 - [slack-go](https://github.com/slack-go/slack) — Slack
 - [mautrix-gmessages](https://github.com/mautrix/gmessages) — Google Messages
 - [mautrix-teams](https://github.com/yawks/mautrix-teams) — Microsoft Teams
+- [Chatmail Go RPC client](https://github.com/chatmail/rpc-client-go) +
+  [official Chatmail core](https://github.com/chatmail/core) — Delta Chat
 
 Google Chat connects through the official Google Chat REST API.
 
@@ -217,6 +257,19 @@ Wails v2.13.0's CLI package loader cannot read Go 1.27's type export format.
 If startup reports `internal error: package "html" without types`, use the
 Go 1.26.6 command above; changing the application's imports will not fix it.
 
+### Delta Chat engine (optional)
+
+To use Delta Chat during development, install its pinned engine:
+
+```bash
+python3 scripts/install-deltachat.py
+```
+
+The installer requires Python 3, downloads the official release, verifies its
+pinned SHA-256, and installs it under Loom's user configuration directory
+(`Loom/tools`). Alternatively, specify an executable path in the provider form.
+Loom does not download the engine automatically at startup.
+
 ### Mock mode
 
 Launch Loom with a fully isolated, deterministic set of fake accounts,
@@ -244,6 +297,18 @@ cd ..
 GOTOOLCHAIN=go1.26.6 wails build
 # output: build/bin/
 ```
+
+For a macOS DMG with the Delta Chat engine bundled:
+
+```bash
+./build_dmg.sh
+```
+
+The script requires Python 3 to download and verify the engine. Local builds use
+ad-hoc signing; set `LOOM_CODESIGN_IDENTITY` for a specific signing identity.
+Plain `wails build` does not bundle the engine: install it separately or package
+it alongside the application as described in the [Delta Chat guide](docs/deltachat.md#packaging).
+The bundled components retain their [MPL-2.0 notices and source links](docs/deltachat-thirdparty.txt).
 
 ### Measuring idle/background CPU (macOS)
 
