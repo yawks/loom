@@ -40,9 +40,13 @@ update the pinned client and engine together rather than bypassing version check
 - Imported direct and group conversations, including archived conversations.
 - Existing local history, incoming messages, text/file sending and quoted replies.
 - Read acknowledgements sent through the official engine.
+- Editing your own encrypted messages and requesting deletion for all chat
+  members through the official engine. Local message state updates only after
+  the engine accepts the operation; remote clients must process the request.
+  Incoming, system and unencrypted messages cannot be modified by these actions.
 - Sending to unencrypted conversations is refused.
 - No new-account creation, device-link QR flow, contact/group creation,
-  reactions, editing, remote deletion or webxdc integration yet.
+  reactions or webxdc integration yet.
 - Messages removed by the engine (including expired messages) are cleared from
   Loom's canonical message rows during reconciliation. This is not secure disk
   erasure: SQLite journals, quoted copies, external backups and attachments can

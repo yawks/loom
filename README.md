@@ -33,8 +33,8 @@ When you add a new account, Loom fetches recent messages to give you immediate c
 | Custom emoji | — | ✓ | — | — | — | — |
 | Typing indicator | ✓ | ✓ | ✓ | — | — | — |
 | Group / channel management | ✓ | ✓ | ✓ | ✓ | — | — |
-| Edit message | ✓ | ✓ | ✓ | ✓ | — | — |
-| Delete message | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| Edit message | ✓ | ✓ | ✓ | ✓ | — | ✓ |
+| Delete message | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | File attachments & inline media | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Shared locations | ✓¹ | — | — | — | — | — |
 | Read receipts | ✓ | — | ✓ | — | ✓³ | Send only⁵ |
@@ -123,10 +123,12 @@ and conversations**; they are not isolated identities. The backup password and
 path are not saved in Loom's provider configuration, and the source backup is
 not modified. Email credentials alone cannot restore the keys or old history.
 
-This first version supports receiving messages, sending text/files, and quoted
-replies in existing conversations. Account creation, device-link QR pairing,
-contact/group creation, reactions, editing, remote deletion actions and webxdc
-are not yet supported. Sending to unencrypted conversations is refused.
+This first version supports receiving messages, sending text/files, quoted
+replies, and editing or requesting deletion for everyone of your own encrypted
+messages in existing conversations. Remote clients must process the deletion
+request; it cannot erase screenshots or external copies. Account creation,
+device-link QR pairing, contact/group creation, reactions and webxdc are not yet
+supported. Sending to unencrypted conversations is refused.
 Messages absent from both the backup and the relay cannot be recovered.
 
 **Privacy:** decrypted messages are stored in Loom's local SQLite database.

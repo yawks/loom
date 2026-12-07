@@ -445,5 +445,5 @@ func (p *Provider) syncLoop(ctx context.Context) {
 }
 
 func (p *Provider) GetCapabilities() core.Capabilities {
-	return core.Capabilities{SupportsReadReceipts: true}
+	return core.Capabilities{SupportsReadReceipts: true, SupportsEditMessage: true, SupportsDeleteMessage: true}
 }

@@ -13,6 +13,7 @@ import { useAppStore } from "@/lib/store";
 import { useTranslation } from "react-i18next";
 import { useAIStore } from "@/lib/aiStore";
 import type { AIMessageText } from "@/lib/aiPrompt";
+import { messageMutationActions } from "@/lib/messageActionPolicy";
 
 interface MessageActionsProps {
   aiMessage?: AIMessageText;
@@ -69,6 +70,9 @@ export function MessageActions({
   const supportsReactions = instanceId ? capabilities[instanceId]?.supportsReactions ?? true : true;
   const supportsThreads = instanceId ? capabilities[instanceId]?.supportsThreads ?? false : false;
   const supportsPinMessage = instanceId ? capabilities[instanceId]?.supportsPinMessage ?? false : false;
+  const { canEdit, canDelete } = messageMutationActions(
+    instanceId ? capabilities[instanceId] : undefined, isFromMe, showEdit, showDeleteForAll,
+  );
   const usesNamedReactions = instanceId
     ? !(capabilities[instanceId]?.nativeEmojiReactions ?? false)
     : false;
@@ -175,7 +179,7 @@ export function MessageActions({
           <Sparkles className="h-4 w-4" />
         </Button>
       )}
-      {(isFromMe || showDeleteForAll || onDownload || onCopy) && (
+      {(canEdit || canDelete || onDownload || onCopy) && (
         <Popover open={open} onOpenChange={setInternalOpen}>
           <PopoverTrigger asChild>
             <Button
@@ -190,7 +194,7 @@ export function MessageActions({
           </PopoverTrigger>
           <PopoverContent className="w-40 p-1 border" align="end">
             <div className="flex flex-col">
-              {showEdit && (
+              {canEdit && (
                 <Button
                   variant="ghost"
                   className="justify-start gap-2 h-9"
@@ -229,7 +233,7 @@ export function MessageActions({
                   {t("copy_image")}
                 </Button>
               )}
-              {(isFromMe || showDeleteForAll) && (
+              {canDelete && (
                 <Button
                   variant="ghost"
                   className="justify-start gap-2 h-9 text-destructive hover:text-destructive hover:bg-destructive/10"

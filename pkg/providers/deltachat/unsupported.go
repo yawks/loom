@@ -10,10 +10,6 @@ func unsupported(name string) error {
 	return fmt.Errorf("deltachat: %s is not supported by this integration", name)
 }
 func (p *Provider) GetThreads(string) ([]models.Message, error) { return nil, unsupported("threads") }
-func (p *Provider) EditMessage(string, string, string) (*models.Message, error) {
-	return nil, unsupported("edit message")
-}
-func (p *Provider) DeleteMessage(string, string) error          { return unsupported("delete message") }
 func (p *Provider) AddReaction(string, string, string) error    { return unsupported("reactions") }
 func (p *Provider) RemoveReaction(string, string, string) error { return unsupported("reactions") }
 func (p *Provider) SendTypingIndicator(string, bool) error      { return unsupported("typing indicators") }

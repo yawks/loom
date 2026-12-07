@@ -67,7 +67,9 @@ func (p *Provider) send(chat, text string, file *core.Attachment, quote *uint32)
 			return nil, errors.New("deltachat: quoted message belongs to another chat")
 		}
 	}
-	text = messageformat.RemoteImagesAsLinks(text)
+	// The composer serializes literal URL underscores as Markdown escapes.
+	// Chatmail's plain text field does not decode them on receipt.
+	text = messageformat.UnescapeMarkdownText(messageformat.RemoteImagesAsLinks(text))
 	data := dc.MessageData{Text: &text, QuotedMessageId: quote}
 	if file != nil {
 		dir := filepath.Join(p.directory, "outgoing")
