@@ -70,14 +70,14 @@ func TestChatAvatarPersistsUpdatesAndRemovalWithoutCrossingProviders(t *testing.
 			t.Fatal(err)
 		}
 		var account models.LinkedAccount
-		if err := db.ForProvider(database, p.instanceID).LinkedAccounts().Where("user_id = ?", "10").First(&account).Error; err != nil {
+		if err := db.ForProvider(database, p.instanceID).LinkedAccounts().Where("user_id = ?", "chat-10").First(&account).Error; err != nil {
 			t.Fatal(err)
 		}
 		var meta models.MetaContact
 		if err := database.First(&meta, account.MetaContactID).Error; err != nil {
 			t.Fatal(err)
 		}
-		cached, ok := store.FindByProviderUser(p.instanceID, "10")
+		cached, ok := store.FindByProviderUser(p.instanceID, "chat-10")
 		if account.AvatarURL != expected || meta.AvatarURL != expected || !ok || cached.AvatarURL != expected {
 			t.Fatal("avatar missing or stale in the database/contact cache")
 		}

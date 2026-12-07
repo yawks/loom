@@ -139,7 +139,7 @@ func testDatabase(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = database.AutoMigrate(&models.MetaContact{}, &models.LinkedAccount{}, &models.Conversation{}, &models.Message{}); err != nil {
+	if err = database.AutoMigrate(&models.MetaContact{}, &models.LinkedAccount{}, &models.Conversation{}, &models.Message{}, &models.ParticipantProfile{}); err != nil {
 		t.Fatal(err)
 	}
 	old, store := db.DB, db.ContactStore

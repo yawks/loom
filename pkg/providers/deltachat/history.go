@@ -19,7 +19,11 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-func number(id uint32) string               { return strconv.FormatUint(uint64(id), 10) }
+func number(id uint32) string { return strconv.FormatUint(uint64(id), 10) }
+
+// Chat and contact numeric IDs are independent in core. LinkedAccounts here
+// represent chats, never people; they must not alias message SenderIDs.
+func chatAccountID(id uint32) string        { return "chat-" + number(id) }
 func (p *Provider) convID(id uint32) string { return core.BuildConvID(p.instanceID, number(id)) }
 func (p *Provider) msgID(id uint32) string  { return core.BuildConvID(p.instanceID, "msg-"+number(id)) }
 
@@ -87,11 +91,11 @@ func (p *Provider) GetContacts() ([]models.LinkedAccount, error) {
 	for _, item := range items {
 		avatar, avatarErr := p.avatarDataURL(item.AvatarPath)
 		if avatarErr != nil && db.ContactStore != nil {
-			if cached, ok := db.ContactStore.FindByProviderUser(p.instanceID, number(item.Id)); ok {
+			if cached, ok := db.ContactStore.FindByProviderUser(p.instanceID, chatAccountID(item.Id)); ok {
 				avatar = cached.AvatarURL
 			}
 		}
-		out = append(out, models.LinkedAccount{Protocol: "deltachat", ProviderInstanceID: p.instanceID, UserID: number(item.Id),
+		out = append(out, models.LinkedAccount{Protocol: "deltachat", ProviderInstanceID: p.instanceID, UserID: chatAccountID(item.Id),
 			Username: item.Name, AvatarURL: avatar, IsGroup: item.ChatType != dc.ChatTypeSingle, ConversationID: p.convID(item.Id), Status: "offline"})
 	}
 	return out, nil
@@ -243,7 +247,7 @@ func (p *Provider) persistChats(items []*dc.ChatListItemFetchResultChatListItem)
 		avatars := make(map[string]string, len(batch))
 		for _, item := range batch {
 			if avatar, err := p.avatarDataURL(item.AvatarPath); err == nil {
-				avatars[number(item.Id)] = avatar
+				avatars[chatAccountID(item.Id)] = avatar
 			}
 		}
 		var committedMetas []models.MetaContact
@@ -253,7 +257,9 @@ func (p *Provider) persistChats(items []*dc.ChatListItemFetchResultChatListItem)
 			// Preload keys once and build batch upserts, not SELECT/CREATE per chat.
 			var keys, convKeys []string
 			for _, item := range batch {
-				keys = append(keys, number(item.Id))
+				// Legacy compatibility: earlier Loom versions keyed chat accounts
+				// by bare chat IDs. Migrate those records in place, retaining links.
+				keys = append(keys, chatAccountID(item.Id), number(item.Id))
 				convKeys = append(convKeys, p.convID(item.Id))
 			}
 			var existingAccounts []models.LinkedAccount
@@ -268,7 +274,13 @@ func (p *Provider) persistChats(items []*dc.ChatListItemFetchResultChatListItem)
 			convByKey := make(map[string]models.Conversation)
 			var metaIDs []uint
 			for _, a := range existingAccounts {
-				accountByKey[a.UserID] = a
+				key := a.UserID
+				if _, err := strconv.ParseUint(key, 10, 32); err == nil {
+					key = "chat-" + key
+				}
+				if old, exists := accountByKey[key]; !exists || old.UserID != key {
+					accountByKey[key] = a
+				}
 				metaIDs = append(metaIDs, a.MetaContactID)
 			}
 			for _, c := range existingConversations {
@@ -283,9 +295,9 @@ func (p *Provider) persistChats(items []*dc.ChatListItemFetchResultChatListItem)
 			var newMetas []models.MetaContact
 			newMetaIndex := make(map[string]int)
 			for _, item := range batch {
-				if _, ok := accountByKey[number(item.Id)]; !ok {
-					newMetaIndex[number(item.Id)] = len(newMetas)
-					newMetas = append(newMetas, models.MetaContact{DisplayName: item.Name, AvatarURL: avatars[number(item.Id)]})
+				if _, ok := accountByKey[chatAccountID(item.Id)]; !ok {
+					newMetaIndex[chatAccountID(item.Id)] = len(newMetas)
+					newMetas = append(newMetas, models.MetaContact{DisplayName: item.Name, AvatarURL: avatars[chatAccountID(item.Id)]})
 				}
 			}
 			if len(newMetas) > 0 {
@@ -295,11 +307,12 @@ func (p *Provider) persistChats(items []*dc.ChatListItemFetchResultChatListItem)
 			}
 			accounts := make([]models.LinkedAccount, 0, len(batch))
 			for _, item := range batch {
-				key := number(item.Id)
+				key := chatAccountID(item.Id)
 				a, exists := accountByKey[key]
 				if !exists {
 					a = models.LinkedAccount{MetaContactID: newMetas[newMetaIndex[key]].ID, Protocol: "deltachat", ProviderInstanceID: p.instanceID, UserID: key, Status: "offline"}
 				}
+				a.UserID = key
 				a.Username, a.IsGroup = item.Name, item.ChatType != dc.ChatTypeSingle
 				if avatar, known := avatars[key]; known {
 					a.AvatarURL = avatar
@@ -307,7 +320,7 @@ func (p *Provider) persistChats(items []*dc.ChatListItemFetchResultChatListItem)
 				accounts = append(accounts, a)
 			}
 			if err := tx.Omit(clause.Associations).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}},
-				DoUpdates: clause.AssignmentColumns([]string{"username", "is_group", "avatar_url"})}).CreateInBatches(&accounts, 100).Error; err != nil {
+				DoUpdates: clause.AssignmentColumns([]string{"user_id", "username", "is_group", "avatar_url"})}).CreateInBatches(&accounts, 100).Error; err != nil {
 				return err
 			}
 			byMeta := make(map[uint]string)
@@ -382,6 +395,29 @@ func (p *Provider) persistMessages(messages []models.Message, fresh map[string]b
 		var ids []string
 		for _, m := range attempt {
 			ids = append(ids, m.ProtocolMsgID)
+		}
+		// Message sender data is authoritative for contact identity. Repair
+		// participant names polluted by the former chat/contact ID collision,
+		// even when the message body itself has not changed.
+		profilesByID := make(map[string]models.ParticipantProfile)
+		for _, m := range attempt {
+			if m.SenderID == "" || m.SenderName == "" || m.IsFromMe {
+				continue
+			}
+			profilesByID[m.SenderID] = models.ParticipantProfile{
+				ProviderInstanceID: p.instanceID, UserID: m.SenderID,
+				DisplayName: m.SenderName, RefreshedAt: time.Now(),
+			}
+		}
+		profiles := make([]models.ParticipantProfile, 0, len(profilesByID))
+		for _, profile := range profilesByID {
+			profiles = append(profiles, profile)
+		}
+		if len(profiles) > 0 {
+			if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "provider_instance_id"}, {Name: "user_id"}},
+				DoUpdates: clause.AssignmentColumns([]string{"display_name", "refreshed_at"})}).CreateInBatches(&profiles, 100).Error; err != nil {
+				return err
+			}
 		}
 		var existing []models.Message
 		if err := db.ForProvider(tx, p.instanceID).Messages().Where("protocol_msg_id IN ?", ids).Find(&existing).Error; err != nil {
