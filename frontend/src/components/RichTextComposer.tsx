@@ -10,6 +10,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { composerInputMarkdown, composerMarkdown } from "../lib/composerMarkdown";
 import { clipboardTableEditorInput } from "../lib/clipboardTable";
 import { normalizeComposerPasteHTML } from "../lib/composerPaste";
+import { applyComposerLink, type ComposerLinkSelection } from "../lib/composerLink";
 
 const SAFE_COLOR = /^(?:#[0-9a-f]{3,8}|(?:rgb|rgba|hsl|hsla)\([0-9.,% ]+\)|[a-z]+)$/i;
 const SAFE_SIZE = /^[0-9]+(?:\.[0-9]+)?(?:px|pt|em|rem|%)$/i;
@@ -56,6 +57,7 @@ export interface RichTextComposerHandle {
   insertRemoteImage: (url: string, alt: string) => void;
   replaceTextBeforeCursor: (length: number, text: string) => void;
   hasSelection: () => boolean;
+  prepareLink: () => void;
   isAtStart: () => boolean;
   isAtEnd: () => boolean;
   toggleBold: () => void;
@@ -100,6 +102,7 @@ export const RichTextComposer = forwardRef<RichTextComposerHandle, RichTextCompo
   features,
 }, ref) {
   const emittedValue = useRef(value);
+  const linkSelection = useRef<ComposerLinkSelection | null>(null);
   const callbacks = useRef({ onChange, onCursorPrefixChange, onHeightChange });
   const onKeyDownRef = useRef(onKeyDown);
   useEffect(() => {
@@ -212,6 +215,11 @@ export const RichTextComposer = forwardRef<RichTextComposerHandle, RichTextCompo
       editor.chain().focus().deleteRange({ from: Math.max(1, to - length), to }).insertContent(text).run();
     },
     hasSelection: () => Boolean(editor && !editor.state.selection.empty),
+    prepareLink: () => {
+      if (!editor) return;
+      const { from, to } = editor.state.selection;
+      linkSelection.current = { from, to };
+    },
     isAtStart: () => Boolean(editor && (editor.isEmpty || editor.state.selection.from <= 1)),
     isAtEnd: () => Boolean(editor && (editor.isEmpty || editor.state.selection.to >= editor.state.doc.content.size - 1)),
     toggleBold: () => { editor?.chain().focus().toggleBold().run(); },
@@ -222,7 +230,12 @@ export const RichTextComposer = forwardRef<RichTextComposerHandle, RichTextCompo
     toggleCodeBlock: () => { editor?.chain().focus().toggleCodeBlock().run(); },
     toggleBulletList: () => { editor?.chain().focus().toggleBulletList().run(); },
     toggleOrderedList: () => { editor?.chain().focus().toggleOrderedList().run(); },
-    setLink: (href) => { editor?.chain().focus().setLink({ href }).run(); },
+    setLink: (href) => {
+      if (!editor) return;
+      applyComposerLink(editor, href, linkSelection.current ?? editor.state.selection);
+      linkSelection.current = null;
+      editor.commands.focus();
+    },
     setColor: (color) => { editor?.chain().focus().setColor(color).run(); },
     setBackgroundColor: (color) => { editor?.chain().focus().setBackgroundColor(color).run(); },
     setFontSize: (size) => { editor?.chain().focus().setFontSize(size).run(); },

@@ -366,6 +366,11 @@ html.dark .scroll-area::-webkit-scrollbar-thumb:hover {
   pointer-events: none;
 }
 
+.rich-message-composer a {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
 .rich-message-composer p {
   margin: 0;
 }

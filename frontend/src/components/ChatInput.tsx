@@ -855,7 +855,7 @@ export function ChatInput({ onFileUploadRequest, replyingToMessage, onCancelRepl
 
   const openLinkEditor = useCallback(() => {
     if (composerMode === "markdown" && !textSelection) return;
-    if (composerMode === "wysiwyg" && !richComposerRef.current?.hasSelection()) return;
+    if (composerMode === "wysiwyg") richComposerRef.current?.prepareLink();
     setLinkUrl("https://");
     setIsLinkEditorOpen(true);
   }, [composerMode, textSelection]);

@@ -10,7 +10,13 @@
 // "project_icon" sets the image beside project names, even before trust.
 {
   // Relative to the project folder (absolute paths also work).
-  "project_icon": "appicon.png"
+  "project_icon": "appicon.png",
+  "agent_models": {
+    "opencode": {
+      "model": "openai/gpt-6.1-sol-fast",
+      "effort": "default"
+    }
+  }
 
   // "tab_size": 2,
   // "format_on_save": true,
