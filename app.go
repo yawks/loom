@@ -97,8 +97,6 @@ type App struct {
 	mu                      sync.RWMutex
 	providerRestoreReady    chan struct{}
 	databaseReady           chan struct{}
-	providerRestoreStarted  bool
-	providerRestoreComplete bool
 
 	// Event-invalidated caches for expensive conversation summary queries.
 	lastMessagesCache   queryCache[map[string]models.Message]
@@ -580,15 +578,7 @@ func (a *App) getProviderForConversation(conversationID string) core.Provider {
 }
 
 func (a *App) startup(ctx context.Context) {
-	a.mu.Lock()
-	a.providerRestoreStarted = true
-	a.mu.Unlock()
-	defer func() {
-		a.mu.Lock()
-		a.providerRestoreComplete = true
-		close(a.providerRestoreReady)
-		a.mu.Unlock()
-	}()
+	defer close(a.providerRestoreReady)
 	a.ctx = ctx
 	a.registerNotificationNavigation()
 
@@ -1696,16 +1686,8 @@ func (a *App) GetConfiguredProviders() ([]core.ProviderInfo, error) {
 	if a.mockMode {
 		return mockProviderInfos(), nil
 	}
-	// A first renderer call can race Wails' startup callback in development
-	// mode. An empty list is meaningful only after local configurations have
-	// been loaded and restored; wait for that one-shot readiness signal instead
-	// of making the frontend poll the database.
-	a.mu.RLock()
-	restorePending := a.providerRestoreStarted && !a.providerRestoreComplete
-	restoreReady := a.providerRestoreReady
-	a.mu.RUnlock()
-	if restorePending && restoreReady != nil {
-		<-restoreReady
+	if err := waitForStartupPublication(a.providerRestoreReady, "providers"); err != nil {
+		return nil, err
 	}
 	if a.providerManager == nil {
 		return []core.ProviderInfo{}, nil
@@ -1727,6 +1709,9 @@ func (a *App) GetConfiguredProviders() ([]core.ProviderInfo, error) {
 func (a *App) GetAvailableProviders() ([]core.ProviderInfo, error) {
 	if a.mockMode {
 		return []core.ProviderInfo{}, nil
+	}
+	if err := waitForStartupPublication(a.providerRestoreReady, "providers"); err != nil {
+		return nil, err
 	}
 	if a.providerManager == nil {
 		return []core.ProviderInfo{}, nil
@@ -1851,6 +1836,9 @@ func (a *App) SetActiveProvider(instanceID string) error {
 }
 
 func (a *App) GetMetaContacts() ([]models.MetaContact, error) {
+	if err := waitForStartupPublication(a.databaseReady, "database"); err != nil {
+		return nil, err
+	}
 	if db.DB == nil {
 		return []models.MetaContact{}, nil
 	}
@@ -4455,6 +4443,9 @@ func (a *App) GetCustomEmojis(instanceID string) (map[string]string, error) {
 }
 
 func (a *App) GetCapabilities(instanceID string) (core.Capabilities, error) {
+	if err := waitForStartupPublication(a.providerRestoreReady, "providers"); err != nil {
+		return core.Capabilities{}, err
+	}
 	if a.providerManager == nil {
 		return core.Capabilities{}, fmt.Errorf("provider manager not initialized")
 	}
@@ -4501,6 +4492,9 @@ func (a *App) GetAllActiveCalls() (map[string]bool, error) {
 // GetAllMessageCounts returns a map of conversation IDs to message counts
 // This is used to efficiently get message counts for all conversations in a single query
 func (a *App) GetAllMessageCounts() (map[string]int, error) {
+	if err := waitForStartupPublication(a.databaseReady, "database"); err != nil {
+		return nil, err
+	}
 	if db.DB == nil {
 		return map[string]int{}, nil
 	}
@@ -4546,6 +4540,9 @@ func (a *App) GetConversationsWithMessages() ([]string, error) {
 	return conversations, err
 }
 func (a *App) GetAllLastMessages() (map[string]models.Message, error) {
+	if err := waitForStartupPublication(a.databaseReady, "database"); err != nil {
+		return nil, err
+	}
 	if db.DB == nil {
 		return map[string]models.Message{}, nil
 	}
@@ -4607,6 +4604,9 @@ const allLastMessageTimestampsSQL = `
 `
 
 func (a *App) GetAllLastMessageTimestamps() (map[string]int64, error) {
+	if err := waitForStartupPublication(a.databaseReady, "database"); err != nil {
+		return nil, err
+	}
 	if db.DB == nil {
 		fmt.Println("[GetAllLastMessageTimestamps] No database connection")
 		return map[string]int64{}, nil
