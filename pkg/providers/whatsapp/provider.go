@@ -47,9 +47,9 @@ func verboseLogln(args ...interface{}) {
 	}
 }
 
-// refreshWAVersion updates whatsmeow's process-wide client revision before a
-// new pairing. WhatsApp periodically rejects older embedded revisions with
-// err-client-outdated, before it can emit a QR code.
+// refreshWAVersion updates whatsmeow's process-wide client revision for both
+// paired devices and new pairings. WhatsApp rejects outdated revisions even
+// when a valid device session is already stored.
 func refreshWAVersion(ctx context.Context) error {
 	waVersionRefreshMu.Lock()
 	defer waVersionRefreshMu.Unlock()
@@ -299,8 +299,8 @@ func (w *WhatsAppProvider) Init(config core.ProviderConfig) error {
 	w.deviceStore = deviceStore
 	w.log("WhatsAppProvider.Init: Device store retrieved successfully\n")
 
-	if deviceStore.ID == nil {
-		w.log("WhatsAppProvider.Init: Refreshing WhatsApp Web version for pairing...\n")
+	{
+		w.log("WhatsAppProvider.Init: Refreshing WhatsApp Web version for connection...\n")
 		versionCtx, versionCancel := context.WithTimeout(w.ctx, 10*time.Second)
 		if err := refreshWAVersion(versionCtx); err != nil {
 			w.log("WhatsAppProvider.Init: WARNING - failed to refresh WhatsApp Web version: %v (using embedded version %s)\n", err, store.GetWAVersion())

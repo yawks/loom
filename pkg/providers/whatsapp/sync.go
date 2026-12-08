@@ -168,6 +168,8 @@ func (w *WhatsAppProvider) SyncHistoryContext(ctx context.Context, since time.Ti
 		}
 		if err := w.requestHistorySince(requestCtx, repairSince, "wake history repair"); err != nil {
 			w.log("WhatsApp: Wake history repair returned: %v\n", err)
+			w.emitSyncStatus(core.SyncStatusError, "WhatsApp history recovery failed", -1)
+			return fmt.Errorf("WhatsApp history recovery failed: %w", err)
 		}
 	}
 
