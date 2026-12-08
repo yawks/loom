@@ -8,10 +8,32 @@ BUILD_DIR="build/bin"
 ARCH="${1:-$(uname -m)}" # universal | amd64 | arm64
 [[ "$ARCH" == "x86_64" ]] && ARCH="amd64"
 
-echo "==> Building ${APP_NAME} (darwin/${ARCH})..."
-GOTOOLCHAIN=go1.26.6 wails build -platform "darwin/${ARCH}" -clean
-
 APP_PATH="${BUILD_DIR}/${BUNDLE}"
+BUILD_LOG=$(mktemp)
+STAGING=""
+trap 'rm -f "$BUILD_LOG"; if [[ -n "$STAGING" ]]; then rm -rf "$STAGING"; fi' EXIT
+
+echo "==> Building ${APP_NAME} (darwin/${ARCH})..."
+if GOTOOLCHAIN=go1.26.6 wails build -platform "darwin/${ARCH}" -clean 2>&1 | tee "$BUILD_LOG"; then
+  :
+else
+  BUILD_STATUS=$?
+  # Wails 2.13 signs the executable with --deep after packaging. codesign can
+  # discover its own temporary file as a nested component and reject it.
+  # Recover only this precise post-build failure, never a compilation error.
+  SIGN_TEMP="${APP_PATH}/Contents/MacOS/${APP_NAME}.cstemp"
+  if grep -Fq 'codesign failed:' "$BUILD_LOG" &&
+     grep -Fq "In subcomponent: " "$BUILD_LOG" &&
+     grep -Fq "/${APP_NAME}.cstemp" "$BUILD_LOG" &&
+     [[ -x "${APP_PATH}/Contents/MacOS/${APP_NAME}" ]]; then
+    echo "==> Recovering Wails temporary-file signing failure..."
+    rm -f "$SIGN_TEMP"
+    codesign --force --sign - "$APP_PATH"
+  else
+    exit "$BUILD_STATUS"
+  fi
+fi
+
 if [[ ! -d "$APP_PATH" ]]; then
   echo "ERROR: ${APP_PATH} not found after build." >&2
   exit 1
@@ -35,10 +57,10 @@ cp docs/deltachat-thirdparty.txt "$RESOURCES/DeltaChat-NOTICE.txt"
 SIGN_IDENTITY="${LOOM_CODESIGN_IDENTITY:--}"
 codesign --force --sign "$SIGN_IDENTITY" "$RESOURCES/deltachat-rpc-server"
 codesign --force --deep --preserve-metadata=entitlements,requirements,flags --sign "$SIGN_IDENTITY" "$APP_PATH"
+codesign --verify --deep --strict "$APP_PATH"
 
 echo "==> Creating DMG..."
 STAGING=$(mktemp -d)
-trap 'rm -rf "$STAGING"' EXIT
 
 cp -r "$APP_PATH" "$STAGING/"
 ln -s /Applications "$STAGING/Applications"
