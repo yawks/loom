@@ -29,3 +29,36 @@ export function updateCachedMessage(
     (data) => data?.map(update)
   );
 }
+
+// A successful vote confirms our selection even when the provider's update
+// event is delayed or missed. Keep current aggregates: a newer event may
+// already have updated the result while the request was in flight.
+export function confirmCachedPollVote(
+  client: QueryClient,
+  conversationId: string,
+  messageId: string,
+  optionIds: readonly string[],
+) {
+  const selected = new Set(optionIds);
+  const update = (message: models.Message): models.Message =>
+    message.protocolMsgId === messageId && message.poll
+      ? {
+          ...message,
+          poll: {
+            ...message.poll,
+            options: message.poll.options.map((option) => ({
+              ...option,
+              selected: selected.has(option.id),
+            })),
+          },
+        } as models.Message
+      : message;
+  client.setQueryData<InfiniteData<models.Message[]>>(
+    ["messages", conversationId],
+    (data) => data && { ...data, pages: data.pages.map((page) => page.map(update)) },
+  );
+  client.setQueriesData<models.Message[]>(
+    { queryKey: ["threads", conversationId] },
+    (data) => data?.map(update),
+  );
+}

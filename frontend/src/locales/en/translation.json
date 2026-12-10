@@ -218,6 +218,7 @@
   "poll_closed": "Poll closed",
   "poll_read_only": "Read-only poll",
   "poll_vote_error": "Unable to record vote",
+  "poll_sending_vote": "Sending vote…",
   "voice_message": "Voice message",
   "transcribe_voice_message": "Transcribe voice message",
   "retranscribe_voice_message": "Transcribe again",

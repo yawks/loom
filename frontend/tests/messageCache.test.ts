@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { QueryClient } from "@tanstack/react-query";
 import type { models } from "../wailsjs/go/models";
-import { confirmThreadMessage, updateCachedMessage } from "../src/lib/messageCache.ts";
+import { confirmCachedPollVote, confirmThreadMessage, updateCachedMessage } from "../src/lib/messageCache.ts";
 import { addPendingMessage, mergePendingMessages, removePendingMessage, threadPendingKey } from "../src/lib/pendingMessages.ts";
 
 test("thread send survives stale refetches and confirmation without its placeholder", () => {
@@ -63,5 +63,58 @@ test("a thread reply can be edited before the conversation cache has loaded", ()
   updateCachedMessage(client, "conversation", "reply", "after", true);
   assert.deepEqual(client.getQueryData(key), [{ protocolMsgId: "reply", body: "after", isEdited: true }]);
   assert.equal(client.getQueryData(["messages", "conversation"]), undefined);
+  client.clear();
+});
+
+test("acknowledged poll selections reach paginated and thread views without an event", () => {
+  const client = new QueryClient();
+  const original = {
+    protocolMsgId: "poll",
+    poll: {
+      question: "Lunch?", totalVoters: 3,
+      options: [
+        { id: "yes", text: "Yes", selected: false, votes: 2 },
+        { id: "no", text: "No", selected: false, votes: 1 },
+      ],
+    },
+  } as models.Message;
+  const other = { protocolMsgId: "other", body: "unchanged" } as models.Message;
+  const messagesKey = ["messages", "conversation"];
+  const threadKey = ["threads", "conversation", "parent"];
+  const elsewhereKey = ["messages", "elsewhere"];
+  client.setQueryData(messagesKey, { pages: [[other], [original]], pageParams: [null, "cursor"] });
+  client.setQueryData(threadKey, [original, other]);
+  client.setQueryData(elsewhereKey, { pages: [[original]], pageParams: [null] });
+
+  for (const selection of [["yes"], ["yes", "no"], ["no"], []]) {
+    confirmCachedPollVote(client, "conversation", "poll", selection);
+    const data = client.getQueryData<{ pages: models.Message[][]; pageParams: unknown[] }>(messagesKey)!;
+    const poll = data.pages[1][0].poll!;
+    assert.deepEqual(poll.options.filter(o => o.selected).map(o => o.id), selection);
+    assert.equal(poll.totalVoters, 3);
+    assert.deepEqual(poll.options.map(o => o.votes), [2, 1]);
+    assert.deepEqual(client.getQueryData<models.Message[]>(threadKey)![0].poll, poll);
+    assert.deepEqual(data.pageParams, [null, "cursor"]);
+    assert.deepEqual(data.pages[0], [other]);
+  }
+  assert.deepEqual(original.poll!.options.map(o => o.selected), [false, false]);
+  assert.deepEqual(client.getQueryData(elsewhereKey), { pages: [[original]], pageParams: [null] });
+  client.clear();
+});
+
+test("poll confirmation preserves newer results and does not create missing caches", () => {
+  const client = new QueryClient();
+  confirmCachedPollVote(client, "conversation", "poll", ["yes"]);
+  assert.equal(client.getQueryData(["messages", "conversation"]), undefined);
+  const key = ["threads", "conversation", "parent"];
+  client.setQueryData(key, [{
+    protocolMsgId: "poll",
+    poll: { totalVoters: 12, options: [{ id: "yes", selected: false, votes: 12 }] },
+  }]);
+  confirmCachedPollVote(client, "conversation", "poll", ["yes"]);
+  assert.deepEqual(client.getQueryData(key), [{
+    protocolMsgId: "poll",
+    poll: { totalVoters: 12, options: [{ id: "yes", selected: true, votes: 12 }] },
+  }]);
   client.clear();
 });

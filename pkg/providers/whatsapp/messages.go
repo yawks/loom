@@ -1771,6 +1771,9 @@ func (w *WhatsAppProvider) VotePoll(conversationID, messageID string, optionIDs 
 	if err := w.ensureConnectedForPollVote(); err != nil {
 		return err
 	}
+	if w.client.Store == nil || w.client.Store.ID == nil {
+		return fmt.Errorf("WhatsApp account identity is unavailable")
+	}
 	var pollMessage models.Message
 	if db.DB == nil || db.DB.Where("protocol_msg_id = ? AND protocol_conv_id = ?", messageID, core.BuildConvID(w.getInstanceId(), core.StripConvID(conversationID))).First(&pollMessage).Error != nil {
 		return fmt.Errorf("poll message %s was not found", messageID)
@@ -1818,6 +1821,18 @@ func (w *WhatsAppProvider) VotePoll(conversationID, messageID string, optionIDs 
 	if _, err = w.client.SendMessage(w.ctx, chat, vote); err != nil {
 		return fmt.Errorf("send poll vote: %w", err)
 	}
+	// WhatsApp does not echo messages sent by this client back as Message events.
+	// Apply the acknowledged vote locally instead of waiting for our own echo.
+	selected := make(map[string]struct{}, len(optionIDs))
+	for _, id := range optionIDs {
+		selected[id] = struct{}{}
+	}
+	voterID := w.NormalizeParticipantID(w.client.Store.ID.ToNonAD().String())
+	if err := w.applyPollVote(pollMessage.ProtocolConvID, messageID, selected, voterID, w.client.Store.PushName, true, true); err != nil {
+		w.log("WhatsApp: Poll vote %s sent, but local update failed: %v\n", messageID, err)
+		return fmt.Errorf("vote sent but local poll update failed: %w", err)
+	}
+	w.log("WhatsApp: Poll vote %s acknowledged and applied locally (%d selected options)\n", messageID, len(selected))
 	return nil
 }
 
@@ -1881,11 +1896,6 @@ func (w *WhatsAppProvider) handlePollVote(evt *events.Message, emit bool) bool {
 			Updates(map[string]interface{}{"is_deleted": true, "deleted_reason": "poll_vote_applied"})
 	}
 	convID := core.BuildConvID(w.getInstanceId(), w.normalizeChatJID(evt.Info.Chat).String())
-	var message models.Message
-	if db.DB == nil || db.DB.Where("protocol_msg_id = ? AND protocol_conv_id = ?", key.GetID(), convID).First(&message).Error != nil || message.Poll == nil {
-		w.log("WhatsApp: Poll %s not found for live vote update in %s\n", key.GetID(), convID)
-		return true
-	}
 	selected := make(map[string]struct{}, len(decrypted.GetSelectedOptions()))
 	for _, hash := range decrypted.GetSelectedOptions() {
 		selected[hex.EncodeToString(hash)] = struct{}{}
@@ -1895,6 +1905,55 @@ func (w *WhatsAppProvider) handlePollVote(evt *events.Message, emit bool) bool {
 	if evt.Info.IsFromMe && w.client.Store != nil && w.client.Store.ID != nil {
 		voterID = w.NormalizeParticipantID(w.client.Store.ID.ToNonAD().String())
 	}
+	if err := w.applyPollVote(convID, key.GetID(), selected, voterID, voterName, evt.Info.IsFromMe, emit); err != nil {
+		w.log("WhatsApp: Failed to apply poll vote for %s: %v\n", key.GetID(), err)
+	}
+	return true
+}
+
+// applyPollVote handles both received votes and locally acknowledged votes.
+// Reload inside the retryable transaction so concurrent voters are not lost.
+func (w *WhatsAppProvider) applyPollVote(convID, messageID string, selected map[string]struct{}, voterID, voterName string, isFromMe, emit bool) error {
+	if db.DB == nil || w.getInstanceId() == "" || voterID == "" {
+		return fmt.Errorf("poll vote requires a database, provider instance and voter")
+	}
+	if core.BuildConvID(w.getInstanceId(), core.StripConvID(convID)) != convID {
+		return fmt.Errorf("poll conversation belongs to another provider instance")
+	}
+	var message models.Message
+	if err := db.Transaction(db.DB, func(tx *gorm.DB) error {
+		message = models.Message{}
+		if err := db.ForProvider(tx, w.getInstanceId()).MessagesForConversation(convID).Where("protocol_msg_id = ?", messageID).First(&message).Error; err != nil {
+			return err
+		}
+		if message.Poll == nil {
+			return fmt.Errorf("message has no poll")
+		}
+		applyWhatsAppPollSelection(&message, selected, voterID, voterName, isFromMe)
+		return tx.Model(&message).Select("Poll", "PollVoteState").Updates(&message).Error
+	}); err != nil {
+		return err
+	}
+	w.mu.Lock()
+	if cached := w.conversationMessages[convID]; cached != nil {
+		for index := range cached {
+			if cached[index].ProtocolMsgID == message.ProtocolMsgID {
+				cached[index].Poll = message.Poll
+				cached[index].PollVoteState = message.PollVoteState
+			}
+		}
+	}
+	w.mu.Unlock()
+	if emit {
+		select {
+		case w.eventChan <- core.MessageEvent{InstanceID: w.getInstanceId(), Message: message, IsUpdate: true}:
+		default:
+		}
+	}
+	return nil
+}
+
+func applyWhatsAppPollSelection(message *models.Message, selected map[string]struct{}, voterID, voterName string, isFromMe bool) {
 	if message.PollVoteState == nil {
 		message.PollVoteState = make(map[string][]string)
 		for _, option := range message.Poll.Options {
@@ -1930,7 +1989,7 @@ func (w *WhatsAppProvider) handlePollVote(evt *events.Message, emit bool) bool {
 		} else {
 			option.Voters = nil
 		}
-		if evt.Info.IsFromMe {
+		if isFromMe {
 			option.Selected = selectedContains(selected, option.ID)
 		}
 	}
@@ -1941,27 +2000,6 @@ func (w *WhatsAppProvider) handlePollVote(evt *events.Message, emit bool) bool {
 		}
 	}
 	message.Poll.TotalVoters = len(uniqueVoters)
-	if err := db.DB.Model(&message).Select("Poll", "PollVoteState").Updates(&message).Error; err != nil {
-		w.log("WhatsApp: Failed to persist live poll update %s: %v\n", key.GetID(), err)
-		return true
-	}
-	w.log("WhatsApp: Applied live poll vote to %s (voters=%d)\n", key.GetID(), message.Poll.TotalVoters)
-	w.mu.Lock()
-	if cached := w.conversationMessages[convID]; cached != nil {
-		for index := range cached {
-			if cached[index].ProtocolMsgID == message.ProtocolMsgID {
-				cached[index].Poll = message.Poll
-			}
-		}
-	}
-	w.mu.Unlock()
-	if emit {
-		select {
-		case w.eventChan <- core.MessageEvent{InstanceID: w.getInstanceId(), Message: message, IsUpdate: true}:
-		default:
-		}
-	}
-	return true
 }
 
 func (w *WhatsAppProvider) applyHistoricalPollUpdates(message *models.Message, updates []*waWeb.PollUpdate) {

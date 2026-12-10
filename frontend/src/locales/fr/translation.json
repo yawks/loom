@@ -220,6 +220,7 @@
   "poll_closed": "Sondage terminé",
   "poll_read_only": "Sondage en lecture seule",
   "poll_vote_error": "Impossible d’enregistrer le vote",
+  "poll_sending_vote": "Envoi du vote…",
   "voice_message": "Message vocal",
   "transcribe_voice_message": "Transcrire le message vocal",
   "retranscribe_voice_message": "Retranscrire",

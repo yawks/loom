@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"Loom/pkg/core"
 	"Loom/pkg/models"
 	waCommon "go.mau.fi/whatsmeow/proto/waCommon"
 	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
@@ -203,3 +204,71 @@ func TestReconcileRetainsPollEncKey(t *testing.T) {
 	}
 }
 
+func TestAcknowledgedPollVoteUpdatesSelectionCacheAndEventWithoutEcho(t *testing.T) {
+	provider, database, message := historyReactionProvider(t, false)
+	message.Poll = &models.Poll{
+		MaxSelections: 2, VoterDetailsAvailable: true, TotalVoters: 1,
+		Options: []models.PollOption{
+			{ID: "yes", Text: "Yes", Votes: 1, Voters: []models.PollVoter{{UserID: "alice"}}},
+			{ID: "no", Text: "No"},
+		},
+	}
+	if err := database.Model(&message).Select("Poll").Updates(&message).Error; err != nil {
+		t.Fatal(err)
+	}
+	provider.conversationMessages[message.ProtocolConvID] = []models.Message{message}
+
+	assertVote := func(selected map[string]struct{}, yes, no, total int) {
+		t.Helper()
+		if err := provider.applyPollVote(message.ProtocolConvID, message.ProtocolMsgID, selected, "self", "Me", true, true); err != nil {
+			t.Fatal(err)
+		}
+		var stored models.Message
+		if err := database.First(&stored, message.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		for _, poll := range []*models.Poll{stored.Poll, provider.conversationMessages[message.ProtocolConvID][0].Poll} {
+			if poll.Options[0].Votes != yes || poll.Options[1].Votes != no || poll.TotalVoters != total {
+				t.Fatalf("incorrect aggregate: %+v", poll)
+			}
+			for _, option := range poll.Options {
+				if option.Selected != selectedContains(selected, option.ID) {
+					t.Fatalf("selection was not updated: %+v", option)
+				}
+			}
+		}
+		select {
+		case event := <-provider.eventChan:
+			update, ok := event.(core.MessageEvent)
+			if !ok || !update.IsUpdate || update.InstanceID != "wa-work" || update.Message.ProtocolConvID != message.ProtocolConvID {
+				t.Fatalf("unexpected event: %+v", event)
+			}
+			if update.Message.Poll.TotalVoters != total {
+				t.Fatalf("event contains stale poll: %+v", update.Message.Poll)
+			}
+		default:
+			t.Fatal("acknowledged vote must emit an update without waiting for a remote echo")
+		}
+	}
+	assertVote(map[string]struct{}{"yes": {}}, 2, 0, 2)
+	// A later echo is idempotent, not a second vote.
+	assertVote(map[string]struct{}{"yes": {}}, 2, 0, 2)
+	assertVote(map[string]struct{}{"yes": {}, "no": {}}, 2, 1, 2)
+	assertVote(map[string]struct{}{"no": {}}, 1, 1, 2)
+	assertVote(map[string]struct{}{}, 1, 0, 1)
+
+	// The fixture also contains another provider's message: it must never be
+	// treated as work or emit an update from this instance.
+	if err := provider.applyPollVote("wa-home::chat@s.whatsapp.net", "other", nil, "self", "Me", true, true); err == nil {
+		t.Fatal("cross-provider poll update was accepted")
+	}
+	var other models.Message
+	if err := database.Where("protocol_msg_id = ?", "other").First(&other).Error; err != nil || other.Poll != nil {
+		t.Fatalf("other provider's message changed: %+v err=%v", other, err)
+	}
+	select {
+	case event := <-provider.eventChan:
+		t.Fatalf("cross-provider update emitted: %+v", event)
+	default:
+	}
+}
