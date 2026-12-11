@@ -598,6 +598,9 @@ export function useMessageEvents() {
         }
         queryClient.invalidateQueries({ queryKey: ["metaContacts"] });
         if (reaction.conversationId) {
+          // Media browsing has a separate cache, including old messages that
+          // need not be present in the paginated timeline or an open thread.
+          queryClient.invalidateQueries({ queryKey: ["attachment-messages", reaction.conversationId] });
           queryClient.invalidateQueries({ queryKey: ["contact-exchange-stats", reaction.conversationId] });
         }
       } catch (error) {

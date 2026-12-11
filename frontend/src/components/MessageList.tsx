@@ -1203,6 +1203,27 @@ export function MessageList({
     }
   }, [conversationId, queryClient, showToast]);
 
+  const openAttachmentMessage = useCallback(async (message: models.Message) => {
+    const request = ++contextRequestRef.current;
+    try {
+      const context = await GetMessageContext(conversationId, message.protocolMsgId);
+      if (request !== contextRequestRef.current || presentedConversationRef.current !== conversationId) return;
+      queryClient.setQueryData<InfiniteData<models.Message[]>>(["messages", conversationId], {
+        pages: [context.messages],
+        pageParams: [undefined],
+      });
+      setHistoricalContext(true);
+      setShowAttachments(false);
+      setPendingPinId(context.targetMessageId);
+      if (message.threadId && message.threadId !== message.protocolMsgId) {
+        setSelectedThreadId(context.targetMessageId);
+        setShowThreads(true);
+      }
+    } catch (error) {
+      if (request === contextRequestRef.current) showToast(String(error), "error");
+    }
+  }, [conversationId, queryClient, setSelectedThreadId, setShowThreads, showToast]);
+
   const closeHistoricalContext = useCallback(async () => {
     const request = ++contextRequestRef.current;
     openingTargetRef.current = null;
@@ -1287,6 +1308,8 @@ export function MessageList({
       showToast(t("error"), "error");
       queryClient.invalidateQueries({ queryKey: ["messages", conversationId] });
       queryClient.refetchQueries({ queryKey: ["messages", conversationId] });
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: ["attachment-messages", conversationId] });
     }
   }, [capabilities, conversationId, currentUserId, providerInstanceId, queryClient, t, showToast]);
 
@@ -1606,6 +1629,13 @@ export function MessageList({
             messages={attachmentMessages}
             loading={attachmentsLoading}
             onClose={() => setShowAttachments(false)}
+            onOpenMessage={openAttachmentMessage}
+            messageHandlers={handlers}
+            providerInstanceId={providerInstanceId}
+            protocol={protocol}
+            currentUserId={currentUserId}
+            participantNames={participantNames}
+            isGroupConversation={isGroupConversation}
           />
         )}
       </div>

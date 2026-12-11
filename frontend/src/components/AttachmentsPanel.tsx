@@ -1,11 +1,12 @@
-import { FileText, Loader2, X } from "lucide-react";
-import { useMemo } from "react";
+import { FileText, Loader2, Target, X } from "lucide-react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { timeToDate } from "@/lib/utils";
 import type { models } from "../../wailsjs/go/models";
 import { MessageAttachments } from "./MessageAttachments";
+import type { MessageHandlers } from "./MessageBubbleItem";
 
 type AttachmentEntry = {
   key: string;
@@ -14,12 +15,29 @@ type AttachmentEntry = {
   timestamp: Date;
 };
 
-export function AttachmentsPanel({ messages, loading, onClose }: {
+export function AttachmentsPanel({ messages, loading, onClose, onOpenMessage, messageHandlers, providerInstanceId, protocol, currentUserId, participantNames, isGroupConversation }: {
   messages: models.Message[];
   loading: boolean;
   onClose: () => void;
+  onOpenMessage: (message: models.Message) => Promise<void>;
+  messageHandlers: MessageHandlers;
+  providerInstanceId: string;
+  protocol: string;
+  currentUserId?: string;
+  participantNames: Map<string, string>;
+  isGroupConversation: boolean;
 }) {
   const { t, i18n } = useTranslation();
+  const [openingKey, setOpeningKey] = useState<string | null>(null);
+  const openMessage = async (entry: AttachmentEntry) => {
+    if (openingKey !== null) return;
+    setOpeningKey(entry.key);
+    try {
+      await onOpenMessage(entry.message);
+    } finally {
+      setOpeningKey(null);
+    }
+  };
   const entries = useMemo(() => messages.flatMap((message) => {
     try {
       const attachments = JSON.parse(message.attachments) as unknown;
@@ -56,7 +74,7 @@ export function AttachmentsPanel({ messages, loading, onClose }: {
         </Button>
       </div>
       <div className="flex-1 overflow-y-auto px-4 pb-4">
-        {loading ? (
+        {loading && messages.length === 0 ? (
           <div className="flex h-32 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin" /></div>
         ) : entries.length === 0 ? (
           <div className="flex h-48 flex-col items-center justify-center gap-2 text-center text-muted-foreground">
@@ -78,16 +96,29 @@ export function AttachmentsPanel({ messages, loading, onClose }: {
                 </div>
               )}
               <article className="mb-5">
-                <time className="mb-1 block text-xs font-medium text-muted-foreground" dateTime={entry.timestamp.toISOString()}>
-                  {timeFormatter.format(entry.timestamp)}
-                </time>
+                <div className="mb-1 flex items-center justify-between">
+                  <time className="text-xs font-medium text-muted-foreground" dateTime={entry.timestamp.toISOString()}>
+                    {timeFormatter.format(entry.timestamp)}
+                  </time>
+                  <Button variant="ghost" size="icon" className="h-7 w-7" title={t("view_message_in_conversation")} aria-label={t("view_message_in_conversation")} disabled={openingKey !== null} onClick={() => void openMessage(entry)}>
+                    {openingKey === entry.key ? <Loader2 className="h-4 w-4 animate-spin" /> : <Target className="h-4 w-4" />}
+                  </Button>
+                </div>
                 <MessageAttachments
                   attachments={entry.serializedAttachment}
                   conversationID={entry.message.protocolConvId}
                   messageID={entry.message.protocolMsgId || String(entry.message.id)}
                   isFromMe={entry.message.isFromMe}
                   layout="bubble"
-                  providerInstanceId={entry.message.protocolConvId?.split("::", 1)[0]}
+                  providerInstanceId={providerInstanceId}
+                  protocol={protocol}
+                  galleryMessages={[entry.message]}
+                  messageHandlers={messageHandlers}
+                  showToast={messageHandlers.showToast}
+                  currentUserId={currentUserId}
+                  participantNames={participantNames}
+                  allMessages={messages}
+                  isGroupConversation={isGroupConversation}
                 />
               </article>
             </div>

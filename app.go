@@ -2898,6 +2898,7 @@ func (a *App) GetAttachmentMessages(conversationID string) ([]models.Message, er
 	var messages []models.Message
 	if err := db.DB.Where("protocol_conv_id = ?", conversationID).
 		Where("attachments IS NOT NULL AND TRIM(attachments) NOT IN ('', '[]', 'null')").
+		Preload("Reactions").
 		Order("timestamp desc").
 		Find(&messages).Error; err != nil {
 		return []models.Message{}, err

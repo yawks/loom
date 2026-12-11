@@ -1011,6 +1011,7 @@ export function MessageAttachments({
   };
 
   const handlePlayVideo = async (attachment: Attachment, preloadedData?: string) => {
+    setSelectedImageIndex(visualMediaAttachments.indexOf(attachment));
     if (preloadedData) {
       setSelectedVideo(preloadedData);
       return;
@@ -1400,8 +1401,7 @@ export function MessageAttachments({
                   messageID={messageID}
                   providerInstanceId={providerInstanceId}
                   onOpen={() => {
-                    void openFullSizeImage(attachment);
-                    if (galleryMessages?.length) setSelectedImageIndex(0);
+                    void openFullSizeImage(attachment, visualMediaAttachments.indexOf(attachment));
                   }}
                   onDownload={() => { void handleDownload(attachment); }}
                 />
