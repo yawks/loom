@@ -15,6 +15,7 @@ import { ProtocolIcon } from "./ProtocolIcon";
 import { MessageSearchResults } from "./MessageSearchResults";
 import { cn, timeToDate } from "@/lib/utils";
 import { getContactStatusEmoji } from "@/lib/statusEmoji";
+import { calculateRelevanceScore } from "@/lib/conversationSearch";
 import type { models } from "../../wailsjs/go/models";
 import { useAppStore } from "@/lib/store";
 import { usePresenceStore } from "@/lib/presenceStore";
@@ -235,37 +236,6 @@ export function SearchModal({ open, onOpenChange }: SearchModalProps) {
   const handleClearRecentSearches = () => {
     setRecentSearchIds([]);
     saveStoredIds("loom_recent_searches_ids", []);
-  };
-
-  // Calculate relevance score and tier
-  const calculateRelevanceScore = (name: string, query: string): { score: number; tier: number } => {
-    const lowerName = name.toLowerCase();
-    const lowerQuery = query.toLowerCase();
-
-    // Tier 5: Exact match
-    if (lowerName === lowerQuery) {
-      return { score: 1000, tier: 5 };
-    }
-
-    // Tier 4: Starts with query
-    if (lowerName.startsWith(lowerQuery)) {
-      return { score: 900 - (lowerName.length - lowerQuery.length), tier: 4 };
-    }
-
-    // Tier 3: Word boundary match
-    const wordBoundaryRegex = new RegExp(`\\b${lowerQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
-    if (wordBoundaryRegex.test(lowerName)) {
-      const index = lowerName.indexOf(lowerQuery);
-      return { score: 800 - index, tier: 3 };
-    }
-
-    // Tier 2: Substring match
-    if (lowerName.includes(lowerQuery)) {
-      const index = lowerName.indexOf(lowerQuery);
-      return { score: 700 - index, tier: 2 };
-    }
-
-    return { score: 0, tier: 0 };
   };
 
   // Filter and sort contacts based on search query
