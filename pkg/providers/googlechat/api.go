@@ -177,7 +177,7 @@ func (p *GoogleChatProvider) apiGet(path string, params url.Values, out interfac
 		return err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
+		return &googleChatHTTPError{StatusCode: resp.StatusCode, Body: string(body)}
 	}
 	return json.Unmarshal(body, out)
 }
@@ -316,7 +316,7 @@ func (p *GoogleChatProvider) apiMethod(method, path, updateMask string, payload 
 		return err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
+		return &googleChatHTTPError{StatusCode: resp.StatusCode, Body: string(body)}
 	}
 	if out != nil && len(body) > 0 {
 		return json.Unmarshal(body, out)

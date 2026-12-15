@@ -9,8 +9,33 @@ import (
 
 	"github.com/glebarez/sqlite"
 	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
 	"gorm.io/gorm"
 )
+
+func TestLoggedOutRequestsReauthentication(t *testing.T) {
+	provider := NewWhatsAppProvider()
+	provider.config["_instance_id"] = "whatsapp-2"
+	provider.scheduleSyncFallback()
+	defer provider.cancelSyncFallback()
+
+	provider.eventHandler(&events.LoggedOut{})
+
+	select {
+	case raw := <-provider.eventChan:
+		event, ok := raw.(core.SyncStatusEvent)
+		if !ok || event.InstanceID != "whatsapp-2" || event.Status != core.SyncStatusNeedsReauth {
+			t.Fatalf("unexpected logout event: %#v", raw)
+		}
+	default:
+		t.Fatal("logout did not request reauthentication")
+	}
+	provider.syncFallbackMu.Lock()
+	defer provider.syncFallbackMu.Unlock()
+	if provider.syncFallbackTimer != nil {
+		t.Fatal("logout left a completion fallback scheduled")
+	}
+}
 
 func TestFinishHistoryLookbackEmitsTerminalStatus(t *testing.T) {
 	previousDB := db.DB

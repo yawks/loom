@@ -252,12 +252,21 @@ GOTOOLCHAIN=go1.26.6 go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0
 ```bash
 cd frontend && npm install
 cd ..
-GOTOOLCHAIN=go1.26.6 wails dev
+GOEXPERIMENT=jsonv2 GOTOOLCHAIN=go1.26.6 wails dev
 ```
 
 Wails v2.13.0's CLI package loader cannot read Go 1.27's type export format.
 If startup reports `internal error: package "html" without types`, use the
 Go 1.26.6 command above; changing the application's imports will not fix it.
+
+Current mautrix dependencies import `encoding/json/v2` and
+`encoding/json/jsontext`. Go 1.26 requires `GOEXPERIMENT=jsonv2` for these
+packages, including during Wails binding generation. Both `./start_dev.sh`
+and `./build_dmg.sh` enable it automatically. For Go tests, use:
+
+```bash
+GOEXPERIMENT=jsonv2 GOTOOLCHAIN=go1.26.6 go test ./...
+```
 
 ### Delta Chat engine (optional)
 
@@ -278,7 +287,7 @@ Launch Loom with a fully isolated, deterministic set of fake accounts,
 conversations and messages:
 
 ```bash
-GOTOOLCHAIN=go1.26.6 wails dev -appargs "--mock"
+GOEXPERIMENT=jsonv2 GOTOOLCHAIN=go1.26.6 wails dev -appargs "--mock"
 ```
 
 For a built application, pass the flag directly:
@@ -296,7 +305,7 @@ accounts.
 ```bash
 cd frontend && npm install && npm run build
 cd ..
-GOTOOLCHAIN=go1.26.6 wails build
+GOEXPERIMENT=jsonv2 GOTOOLCHAIN=go1.26.6 wails build
 # output: build/bin/
 ```
 

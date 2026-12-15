@@ -1024,6 +1024,10 @@ func (a *App) syncProviderHistory(instanceID string, since time.Time, reason str
 		_ = provider.Disconnect()
 		if err := provider.Connect(); err != nil {
 			log.Printf("[App] %s initial reconnect for %s failed: %v", reason, instanceID, err)
+			if core.RequiresReauthentication(provider, err) {
+				a.reportSyncFailure(provider, instanceID, err)
+				return
+			}
 		} else {
 			a.startEventListenerForProvider(a.ctx, instanceID, provider)
 		}
@@ -1044,6 +1048,9 @@ func (a *App) syncProviderHistory(instanceID string, since time.Time, reason str
 			if err := provider.Connect(); err != nil {
 				lastErr = fmt.Errorf("reconnect: %w", err)
 				log.Printf("[App] %s reconnect attempt %d for %s failed: %v", reason, attempt+1, instanceID, err)
+				if core.RequiresReauthentication(provider, err) {
+					break
+				}
 				continue
 			}
 			a.startEventListenerForProvider(a.ctx, instanceID, provider)
@@ -1107,14 +1114,21 @@ func (a *App) syncProviderHistory(instanceID string, since time.Time, reason str
 		} else {
 			lastErr = syncErr
 			log.Printf("[App] %s sync attempt %d for %s failed: %v", reason, attempt+1, instanceID, syncErr)
+			if core.RequiresReauthentication(provider, syncErr) {
+				break
+			}
 		}
 	}
 
 	if lastErr != nil {
-		message := fmt.Sprintf("Synchronization failed: %v", lastErr)
-		a.setProviderError(instanceID, message)
-		a.emitSyncStatusCoordinated(core.SyncStatusEvent{InstanceID: instanceID, Status: core.SyncStatusError, Message: message, Progress: -1})
+		a.reportSyncFailure(provider, instanceID, lastErr)
 	}
+}
+
+func (a *App) reportSyncFailure(provider core.Provider, instanceID string, err error) {
+	event := core.SyncFailureEvent(provider, instanceID, err)
+	a.setProviderError(instanceID, event.Message)
+	a.emitSyncStatusCoordinated(event)
 }
 
 // domReady is called when the frontend DOM is ready. It is the right place to start
@@ -1171,7 +1185,7 @@ func (a *App) domReady(ctx context.Context) {
 							Where("instance_id = ?", providerStartup.instanceID).
 							Update("is_active", false)
 					}
-					a.setProviderError(providerStartup.instanceID, "Session expired — please re-authenticate")
+					a.setProviderError(providerStartup.instanceID, "No usable saved session — please authenticate in the provider settings")
 					return
 				}
 				if !providerStartup.since.IsZero() {
@@ -1185,10 +1199,10 @@ func (a *App) domReady(ctx context.Context) {
 				a.startEventListenerForProvider(ctx, providerStartup.instanceID, providerStartup.provider)
 				if err := providerStartup.provider.Connect(); err != nil {
 					log.Printf("Warning: Failed to connect provider %s: %v", providerStartup.instanceID, err)
-					message := fmt.Sprintf("Connection failed: %v", err)
-					a.setProviderError(providerStartup.instanceID, message)
+					event := core.SyncFailureEvent(providerStartup.provider, providerStartup.instanceID, err)
+					a.setProviderError(providerStartup.instanceID, event.Message)
 					if !providerStartup.since.IsZero() {
-						a.emitSyncStatusCoordinated(core.SyncStatusEvent{InstanceID: providerStartup.instanceID, Status: core.SyncStatusError, Message: message, Progress: -1})
+						a.emitSyncStatusCoordinated(event)
 					}
 					return
 				}
@@ -4157,17 +4171,7 @@ func (a *App) AutoPairGoogleMessages(instanceID string) (string, error) {
 	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Minute)
 	defer cancel()
 
-	cookies, err := googlemessages.FetchGoogleCookiesViaLogin(ctx)
-	if err != nil {
-		return "", err
-	}
-
-	cookiesJSON, err := json.Marshal(cookies)
-	if err != nil {
-		return "", err
-	}
-
-	return pairer.StartGoogleAccountPairing(string(cookiesJSON))
+	return googlemessages.PairViaGoogleBrowser(ctx, pairer.StartGoogleAccountPairing)
 }
 
 func (a *App) CompleteGoogleMessagesLogin(instanceID string) error {

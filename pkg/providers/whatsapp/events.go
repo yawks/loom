@@ -761,6 +761,8 @@ func (w *WhatsAppProvider) eventHandler(evt interface{}) {
 		fmt.Printf("WhatsApp: Disconnected event received\n")
 	case *events.LoggedOut:
 		fmt.Println("WhatsApp: Logged out event received")
+		w.cancelSyncFallback()
+		w.emitSyncStatus(core.SyncStatusNeedsReauth, "WhatsApp session ended. Please link your account again in the provider settings.", -1)
 	case *events.StreamError:
 		fmt.Printf("WhatsApp: Stream error: %v\n", v)
 	case *events.Receipt:

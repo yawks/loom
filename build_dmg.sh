@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Required by current mautrix when using Wails-compatible Go 1.26.
+export GOEXPERIMENT="${GOEXPERIMENT:+${GOEXPERIMENT},}jsonv2"
+
 APP_NAME="Loom"
 BUNDLE="${APP_NAME}.app"
 DMG_NAME="${APP_NAME}.dmg"

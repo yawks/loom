@@ -2,10 +2,64 @@ package main
 
 import (
 	"context"
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
+
+	"Loom/pkg/core"
 )
+
+type rejectedSessionProvider struct {
+	core.Provider
+	connectErr   error
+	connectCalls int
+	syncCalls    int
+}
+
+var errRejectedSession = errors.New("session credentials rejected")
+
+func (p *rejectedSessionProvider) Connect() error {
+	p.connectCalls++
+	return p.connectErr
+}
+func (*rejectedSessionProvider) Disconnect() error { return nil }
+func (p *rejectedSessionProvider) SyncHistory(time.Time) error {
+	p.syncCalls++
+	return errRejectedSession
+}
+func (*rejectedSessionProvider) RequiresReauthentication(err error) bool {
+	return errors.Is(err, errRejectedSession)
+}
+
+func TestSyncAuthenticationFailureDoesNotRetryOrHideReauthentication(t *testing.T) {
+	for _, initialReconnect := range []bool{false, true} {
+		t.Run(map[bool]string{false: "sync", true: "initial reconnect"}[initialReconnect], func(t *testing.T) {
+			app := NewApp()
+			app.providerManager = core.NewProviderManager()
+			provider := &rejectedSessionProvider{}
+			reason := "startup"
+			if initialReconnect {
+				reason = "manual"
+				provider.connectErr = errRejectedSession
+			}
+			app.providerManager.AddProvider("account-1", provider)
+
+			app.syncProviderHistory("account-1", time.Now(), reason)
+
+			if provider.connectCalls > 1 || provider.syncCalls > 1 {
+				t.Fatalf("rejected session was retried: connect=%d sync=%d", provider.connectCalls, provider.syncCalls)
+			}
+			if initialReconnect && provider.syncCalls != 0 {
+				t.Fatal("sync ran despite failed authentication at reconnect")
+			}
+			if message := app.providerErrors["account-1"]; !strings.Contains(message, "sign in again") {
+				t.Fatalf("expected actionable reauthentication message, got %q", message)
+			}
+		})
+	}
+}
 
 func TestGetSyncingProviderIDsReturnsSortedSnapshot(t *testing.T) {
 	app := NewApp()

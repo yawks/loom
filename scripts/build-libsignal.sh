@@ -30,4 +30,4 @@ mkdir -p "$LIB_DIR"
 cp "$SOURCE_DIR/pkg/libsignalgo/libsignal/target/release/libsignal_ffi.a" "$LIB_DIR/"
 
 echo "libsignal_ffi.a installed in $LIB_DIR"
-echo "Loom can now be built normally with: go test ./... or wails build"
+echo "Build Loom with: GOEXPERIMENT=jsonv2 GOTOOLCHAIN=go1.26.6 wails build"
