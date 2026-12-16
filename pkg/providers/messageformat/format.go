@@ -17,13 +17,19 @@ var (
 	italicPattern             = regexp.MustCompile(`(^|[^*])\*([^*\n]+)\*`)
 	bulletPattern             = regexp.MustCompile(`(?m)^[ \t]*[-+*][ \t]+`)
 	orderedPattern            = regexp.MustCompile(`(?m)^[ \t]*([0-9]+)[.)][ \t]+`)
-	teamsLinkPattern          = regexp.MustCompile(`\[([^\]\n]+)\]\((https?://[^)\s]+)\)|https?://[^\s<>"'\x60*]+`)
+	teamsLinkPattern          = regexp.MustCompile(`\[([^\]\n]+)\]\((https?://[^)\s]+|mailto:[^)\s]+|` + emailLinkTarget + `)\)|https?://[^\s<>"'\x60*]+`)
 	fencedCodePattern         = regexp.MustCompile("(?s)```(?:[^\\n`]*)\\n(.*?)\\n?```")
 	inlineCodePattern         = regexp.MustCompile("`([^`\\n]+)`")
 	loomStyleOpenPattern      = regexp.MustCompile(`(?i)<loom-style\b([^<>]*)>`)
 	loomStyleClosePattern     = regexp.MustCompile(`(?i)</loom-style\s*>`)
 	loomStyleAttributePattern = regexp.MustCompile(`(?i)(color|background|size)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 )
+
+// Rich clipboard HTML can contain href="user@example.com" without a scheme.
+// Accept that specific shape, not arbitrary relative or unsafe link targets.
+const emailLinkTarget = `[a-zA-Z0-9.!#$%&'*+/=?^_` + "`" + `{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)+`
+
+var teamsEmailLinkTarget = regexp.MustCompile(`^` + emailLinkTarget + `$`)
 
 // Slack returns Slack mrkdwn, retaining nested lists as visible bullet text.
 func Slack(markdown string) string {
@@ -117,8 +123,11 @@ func TeamsHTML(markdown string) string {
 	markdown = protectTeamsTables(markdown, protect)
 	markdown = teamsLinkPattern.ReplaceAllStringFunc(markdown, func(match string) string {
 		label, target, suffix := match, match, ""
-		if parts := linkPattern.FindStringSubmatch(match); parts != nil {
+		if parts := teamsLinkPattern.FindStringSubmatch(match); parts != nil && parts[1] != "" {
 			label, target = parts[1], parts[2]
+			if teamsEmailLinkTarget.MatchString(target) {
+				target = "mailto:" + target
+			}
 		} else {
 			target = strings.TrimRight(target, ".,;:!?")
 			for strings.HasSuffix(target, ")") && strings.Count(target, ")") > strings.Count(target, "(") {
