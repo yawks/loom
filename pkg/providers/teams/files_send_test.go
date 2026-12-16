@@ -70,14 +70,17 @@ func TestPrepareFileMessageUsesSharedFileCardForAudioAndDocuments(t *testing.T) 
 					_, _ = io.WriteString(w, `{"members":[{"mri":"8:orgid:me","email":"me@example.com"},{"mri":"8:orgid:alice","email":"alice@example.com"},{"mri":"8:orgid:bob","email":"bob@example.com"}]}`)
 				case strings.HasSuffix(r.URL.Path, "/_api/contextinfo"):
 					_, _ = io.WriteString(w, `{"d":{"GetContextWebInformation":{"FormDigestValue":"digest"}}}`)
+				case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "GetFolderByServerRelativeUrl('/personal/me/Documents/Microsoft Teams Chat Files')"):
+					_, _ = io.WriteString(w, `{"d":{"Exists":true}}`)
 				case strings.Contains(r.URL.Path, "/Files/Add"):
 					data, _ := io.ReadAll(r.Body)
-					if string(data) != "file-bytes" || !strings.Contains(r.URL.Path, tc.name) {
+					if string(data) != "file-bytes" || !strings.Contains(r.URL.Path, tc.name) ||
+						!strings.Contains(r.URL.Path, "/Documents/Microsoft Teams Chat Files')") {
 						t.Errorf("incorrect uploaded file %s: %q", r.URL, data)
 					}
 					_ = json.NewEncoder(w).Encode(map[string]any{"d": map[string]string{
 						"UniqueId": "file-id", "ListId": "list-id", "Name": tc.name,
-						"ServerRelativeUrl": "/personal/me/Documents/" + tc.name,
+						"ServerRelativeUrl": "/personal/me/Documents/Microsoft Teams Chat Files/" + tc.name,
 					}})
 				case strings.HasSuffix(r.URL.Path, "/_api/SP.Web.ShareObject"):
 					var body struct {
