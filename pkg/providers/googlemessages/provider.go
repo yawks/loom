@@ -43,7 +43,11 @@ type Provider struct {
 	identityDiagnostic identityDiagnostic
 	config             core.ProviderConfig
 	client             *libgm.Client
+	clientCtx          context.Context
+	clientCancel       context.CancelFunc
 	auth               *libgm.AuthData
+	authSnapshot       []byte
+	authFailure        string
 	pairing            *libgm.PairingSession
 	eventChan          chan core.ProviderEvent
 	instance           string
@@ -83,6 +87,10 @@ func (p *Provider) Init(config core.ProviderConfig) error {
 }
 
 func (p *Provider) newClientLocked() {
+	if p.clientCancel != nil {
+		p.clientCancel()
+	}
+	p.clientCtx, p.clientCancel = context.WithCancel(context.Background())
 	p.simCards = nil
 	p.simSettingsKnown = false
 	p.client = libgm.NewClient(p.auth, nil, zerolog.Nop(), exhttp.SensibleClientSettings)
@@ -118,7 +126,7 @@ func (p *Provider) SetConfig(config core.ProviderConfig) error {
 func (p *Provider) IsAuthenticated() bool {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return p.auth != nil && p.auth.Browser != nil && len(p.auth.TachyonAuthToken) > 0
+	return p.auth != nil && p.auth.Browser != nil && len(p.auth.TachyonAuthToken) > 0 && p.auth.HasCookies()
 }
 
 // Connect restores an existing Google-account pairing. New pairings must use
@@ -128,20 +136,51 @@ func (p *Provider) Connect() error {
 	defer p.connectionMu.Unlock()
 	p.mu.RLock()
 	client := p.client
+	clientCtx := p.clientCtx
 	authenticated := p.auth != nil && p.auth.Browser != nil && len(p.auth.TachyonAuthToken) > 0
+	hasCookies := p.auth != nil && p.auth.HasCookies()
+	authFailure := p.authFailure
 	p.mu.RUnlock()
 	if client == nil {
 		return fmt.Errorf("%s: provider is not initialized", providerID)
 	}
-	if authenticated {
+	if authenticated && hasCookies {
+		// Match the reference connector: /web/config refreshes Google cookies
+		// before token renewal, especially after an idle/sleep interval.
+		configCtx, cancel := context.WithTimeout(clientCtx, 30*time.Second)
+		err := client.FetchConfig(configCtx)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("%s: refresh Google session: %w", providerID, err)
+		}
+		if client.Config.GetDeviceInfo().GetEmail() == "" {
+			p.invalidateCredentialsFrom(client, "Google no longer recognizes the saved login. Please sign in again.", false)
+			return fmt.Errorf("%s: %w", providerID, errGoogleLoginRequired)
+		}
+		p.mu.Lock()
+		if p.client != client {
+			p.mu.Unlock()
+			return fmt.Errorf("%s: connection was replaced", providerID)
+		}
+		err = p.saveAuthLocked()
+		p.mu.Unlock()
+		if err != nil {
+			return fmt.Errorf("%s: save refreshed Google session: %w", providerID, err)
+		}
 		// libgm invokes AuthTokenRefreshed synchronously during Connect.
 		// Never hold p.mu here: that callback must persist the new session.
-		if err := client.Connect(context.Background()); err != nil {
+		if err := client.Connect(clientCtx); err != nil {
 			return fmt.Errorf("%s: connect: %w", providerID, err)
 		}
 		return nil
 	}
-	return fmt.Errorf("%s: Google account pairing is required", providerID)
+	if authFailure != "" {
+		return fmt.Errorf("%s: %s: %w", providerID, authFailure, errGoogleLoginRequired)
+	}
+	if authenticated {
+		return fmt.Errorf("%s: saved Google login cookies are missing; sign in again: %w", providerID, errGoogleLoginRequired)
+	}
+	return fmt.Errorf("%s: %w", providerID, errGooglePairingRequired)
 }
 
 func (p *Provider) Disconnect() error {
@@ -150,12 +189,25 @@ func (p *Provider) Disconnect() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.client != nil {
-		p.client.Disconnect()
+		oldClient := p.client
+		// Restore a private copy of the last session snapshot. libgm's retired
+		// client may still finish an in-flight refresh after Disconnect returns;
+		// it must not mutate the replacement client's credentials.
+		if len(p.authSnapshot) > 0 {
+			auth := libgm.NewAuthData()
+			if err := json.Unmarshal(p.authSnapshot, auth); err != nil {
+				return fmt.Errorf("%s: restore session snapshot: %w", providerID, err)
+			}
+			p.auth = auth
+		}
 		// libgm's client owns a long-poll session, acknowledgement timers and
 		// HTTP transports. Reusing that object after a laptop wake can leave the
 		// provider attached to the dead pre-sleep session. Keep the persisted
 		// pairing data, but give the next Connect a completely fresh client.
 		p.newClientLocked()
+		// Retire/cancel before stopping transports, so late logout callbacks
+		// cannot invalidate the new connection.
+		oldClient.Disconnect()
 	}
 	return nil
 }
@@ -1317,9 +1369,11 @@ func (p *Provider) StartGoogleAccountPairing(cookieJSON string) (string, error) 
 	auth.SetCookies(cookies)
 	client := libgm.NewClient(auth, nil, zerolog.Nop(), exhttp.SensibleClientSettings)
 	client.SetEventHandler(func(event any) { p.handleLibGMEventFrom(client, event) })
+	clientCtx, cancelClient := context.WithCancel(context.Background())
 	adopted := false
 	defer func() {
 		if !adopted {
+			cancelClient()
 			client.Disconnect()
 		}
 	}()
@@ -1331,7 +1385,7 @@ func (p *Provider) StartGoogleAccountPairing(cookieJSON string) (string, error) 
 	if client.Config.GetDeviceInfo().GetEmail() == "" {
 		return "", fmt.Errorf("%s: Google Messages did not recognize the browser login; complete sign-in and account selection before retrying", providerID)
 	}
-	emoji, pairing, err := client.StartGaiaPairing(ctx, context.Background(), botGuardToken)
+	emoji, pairing, err := client.StartGaiaPairing(ctx, clientCtx, botGuardToken)
 	if err != nil {
 		if botGuardToken != nil && errors.Is(err, events.ErrAttestationRequired) {
 			return "", fmt.Errorf("%s: Google rejected the browser security check; no further automatic retry was made. Try pairing in Google Messages for Web to check the account: %w", providerID, err)
@@ -1340,8 +1394,15 @@ func (p *Provider) StartGoogleAccountPairing(cookieJSON string) (string, error) 
 	}
 	p.mu.Lock()
 	oldClient := p.client
+	if p.clientCancel != nil {
+		p.clientCancel()
+	}
 	p.auth = auth
+	p.authSnapshot = nil
+	p.authFailure = ""
 	p.client = client
+	p.clientCtx = clientCtx
+	p.clientCancel = cancelClient
 	p.simCards = nil
 	p.simSettingsKnown = false
 	p.pairing = pairing
@@ -1355,6 +1416,8 @@ func (p *Provider) StartGoogleAccountPairing(cookieJSON string) (string, error) 
 // CompleteGoogleAccountPairing waits for the user to confirm the displayed
 // emoji in Google Messages, then persists the private session.
 func (p *Provider) CompleteGoogleAccountPairing() error {
+	p.connectionMu.Lock()
+	defer p.connectionMu.Unlock()
 	p.mu.Lock()
 	if p.pairing == nil || p.client == nil {
 		p.mu.Unlock()
@@ -1375,20 +1438,32 @@ func (p *Provider) CompleteGoogleAccountPairing() error {
 	// reference connector, tear it down and reconnect using a fresh client built
 	// from the completed AuthData. Reusing it can leave requests on the anonymous
 	// polling session and leads to 401 errors on ListConversations.
-	client.Disconnect()
 	p.mu.Lock()
+	if p.client != client {
+		p.mu.Unlock()
+		return fmt.Errorf("%s: pairing connection was replaced", providerID)
+	}
 	p.pairing = nil
 	p.emoji = ""
 	err := p.saveAuthLocked()
 	if err == nil {
-		p.newClientLocked()
+		// The temporary polling client may still finish a response after it
+		// is retired. Do not share its mutable AuthData with the live client.
+		auth := libgm.NewAuthData()
+		err = json.Unmarshal(p.authSnapshot, auth)
+		if err == nil {
+			p.auth = auth
+			p.newClientLocked()
+		}
 	}
 	reconnectedClient := p.client
+	reconnectedCtx := p.clientCtx
 	p.mu.Unlock()
+	client.Disconnect()
 	if err != nil {
 		return fmt.Errorf("%s: save Google session: %w", providerID, err)
 	}
-	if err := reconnectedClient.Connect(context.Background()); err != nil {
+	if err := reconnectedClient.Connect(reconnectedCtx); err != nil {
 		return fmt.Errorf("%s: connect completed Google session: %w", providerID, err)
 	}
 	return nil
@@ -1477,7 +1552,7 @@ func (p *Provider) handleLibGMEventFrom(source *libgm.Client, event any) {
 		// credentials on unclassified failures so a reconnect can recover.
 		log.Printf("[%s] Listener failed for %s: %v", providerID, p.instance, event.Error)
 		if p.RequiresReauthentication(event.Error) {
-			p.invalidateSessionFrom(source, fmt.Sprintf("Google Messages authentication failed. Please re-pair your account: %v", event.Error))
+			p.invalidateCredentialsFrom(source, fmt.Sprintf("Google Messages authentication failed. Please sign in again: %v", event.Error), pairingWasRevoked(event.Error))
 		} else {
 			p.emit(core.SyncStatusEvent{InstanceID: p.instance, Status: core.SyncStatusError, Message: fmt.Sprintf("Google Messages connection failed. Please try again: %v", event.Error), Progress: -1})
 		}
@@ -1485,6 +1560,10 @@ func (p *Provider) handleLibGMEventFrom(source *libgm.Client, event any) {
 }
 
 func (p *Provider) invalidateSessionFrom(source *libgm.Client, message string) {
+	p.invalidateCredentialsFrom(source, message, true)
+}
+
+func (p *Provider) invalidateCredentialsFrom(source *libgm.Client, message string, clearPairing bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	// A late callback from an old polling client must not erase a newly
@@ -1493,9 +1572,27 @@ func (p *Provider) invalidateSessionFrom(source *libgm.Client, message string) {
 		return
 	}
 	oldClient := p.client
-	p.auth = libgm.NewAuthData()
-	if err := os.Remove(p.authPath()); err != nil && !os.IsNotExist(err) {
-		log.Printf("[%s] Failed to remove invalid session for %s: %v", providerID, p.instance, err)
+	// Match upstream: expired Google cookies do not revoke the phone's
+	// cryptographic pairing, and revoked pairing does not invalidate cookies.
+	// Clone first so retired libgm requests cannot undo this invalidation.
+	auth := libgm.NewAuthData()
+	data, err := json.Marshal(p.auth)
+	if err == nil {
+		err = json.Unmarshal(data, auth)
+	}
+	if err != nil {
+		log.Printf("[%s] Failed to retain session for %s: %v", providerID, p.instance, err)
+	}
+	if clearPairing {
+		auth.ClearPairing()
+	} else {
+		auth.SetCookies(nil)
+	}
+	p.auth = auth
+	p.authFailure = message
+	log.Printf("[%s] Invalidating credentials for %s (pairing_revoked=%t): %s", providerID, p.instance, clearPairing, message)
+	if err := p.saveAuthLocked(); err != nil {
+		log.Printf("[%s] Failed to save invalidated session for %s: %v", providerID, p.instance, err)
 	}
 	p.newClientLocked()
 	// This can be called from libgm's polling callback. Stop the retired
@@ -1574,6 +1671,7 @@ func (p *Provider) loadAuthLocked() error {
 	if err := json.Unmarshal(data, p.auth); err != nil {
 		return fmt.Errorf("%s: decode session: %w", providerID, err)
 	}
+	p.authSnapshot = append([]byte(nil), data...)
 	return nil
 }
 
@@ -1589,6 +1687,7 @@ func (p *Provider) saveAuthLocked() error {
 	if err != nil {
 		return err
 	}
+	p.authSnapshot = append([]byte(nil), data...)
 	// Replace atomically: a crash or failed write must not truncate the last
 	// usable session. CreateTemp keeps credentials private (0600).
 	file, err := os.CreateTemp(filepath.Dir(path), ".googlemessages-session-*")

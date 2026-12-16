@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"Loom/pkg/core"
+	"github.com/google/uuid"
 	"go.mau.fi/mautrix-gmessages/pkg/libgm"
 	"go.mau.fi/mautrix-gmessages/pkg/libgm/events"
 	"go.mau.fi/mautrix-gmessages/pkg/libgm/gmproto"
@@ -23,6 +24,8 @@ func sessionTestProvider(t *testing.T) *Provider {
 	p.auth = libgm.NewAuthData()
 	p.auth.Browser = &gmproto.Device{SourceID: "browser"}
 	p.auth.Mobile = &gmproto.Device{SourceID: "phone"}
+	p.auth.DestRegID = uuid.New()
+	p.auth.PairingID = uuid.New()
 	p.auth.TachyonAuthToken = []byte("old-token")
 	p.auth.SetCookies(map[string]string{"SAPISID": "cookie"})
 	p.newClientLocked()
@@ -120,8 +123,15 @@ func TestRejectedSessionCannotBeResurrectedByLateRefresh(t *testing.T) {
 		t.Fatalf("unexpected failure status: %+v", event)
 	}
 	p.handleLibGMEventFrom(oldClient, &events.AuthTokenRefreshed{})
-	if _, err := os.Stat(p.authPath()); !os.IsNotExist(err) {
-		t.Fatalf("invalid session file restored: %v", err)
+	restored := NewProvider()
+	restored.instance = p.instance
+	restored.auth = libgm.NewAuthData()
+	if err := restored.loadAuthLocked(); err != nil {
+		t.Fatal(err)
+	}
+	if restored.IsAuthenticated() || restored.auth.HasCookies() || restored.auth.Browser == nil ||
+		restored.auth.PairingID == uuid.Nil {
+		t.Fatal("late refresh restored rejected cookies or cookie expiry destroyed phone pairing")
 	}
 }
 
