@@ -2139,6 +2139,9 @@ func (w *WhatsAppProvider) cacheConversationsFromHistory(history *waHistorySync.
 
 		w.mu.Lock()
 		w.conversations[linked.UserID] = linked
+		if linked.IsGroup {
+			w.knownGroups[linked.UserID] = displayName
+		}
 		w.mu.Unlock()
 		verboseLogf("WhatsApp: Cached conversation[%d]: %s (%s)\n", i, displayName, jid.String())
 
@@ -2154,7 +2157,6 @@ func (w *WhatsAppProvider) cacheConversationsFromHistory(history *waHistorySync.
 		// repeated the same reconciliation during the contact refresh.
 
 		if jid.Server == types.GroupServer {
-			w.knownGroups[linked.UserID] = displayName
 			verboseLogf("WhatsApp: Also cached as group: %s\n", displayName)
 		}
 
@@ -2164,7 +2166,10 @@ func (w *WhatsAppProvider) cacheConversationsFromHistory(history *waHistorySync.
 	fmt.Printf("WhatsApp: Cache summary - Added: %d, Skipped (nil): %d, Skipped (empty ID): %d, Skipped (invalid JID): %d\n",
 		added, skippedNil, skippedEmptyID, skippedInvalidJID)
 
-	fmt.Printf("WhatsApp: Cached %d conversations from history sync (total cached: %d)\n", added, len(w.conversations))
+	w.mu.RLock()
+	cachedCount := len(w.conversations)
+	w.mu.RUnlock()
+	fmt.Printf("WhatsApp: Cached %d conversations from history sync (total cached: %d)\n", added, cachedCount)
 	if added == 0 {
 		fmt.Printf("WhatsApp: WARNING - No conversations were cached despite %d in history sync!\n", len(conversations))
 	}
@@ -2172,8 +2177,8 @@ func (w *WhatsAppProvider) cacheConversationsFromHistory(history *waHistorySync.
 	// Load avatars asynchronously for the cached conversations
 	// Convert cached conversations to LinkedAccount slice for loadAvatarsAsync
 	if added > 0 {
-		cachedAccounts := make([]models.LinkedAccount, 0, len(w.conversations))
 		w.mu.RLock()
+		cachedAccounts := make([]models.LinkedAccount, 0, len(w.conversations))
 		for _, conv := range w.conversations {
 			cachedAccounts = append(cachedAccounts, conv)
 		}
