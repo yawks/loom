@@ -4668,7 +4668,6 @@ func (a *App) GetAllLastMessageTimestamps() (map[string]int64, error) {
 			}
 		}
 
-		fmt.Printf("[GetAllLastMessageTimestamps] Returning %d total conversations with timestamps\n", len(result))
 		return result, nil
 	})
 }

@@ -4,11 +4,33 @@ import (
 	"Loom/pkg/core"
 	"Loom/pkg/db"
 	"Loom/pkg/models"
+	"bytes"
+	"log"
 	"testing"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
+
+func TestMissingNotificationSettingsUseDefaultsWithoutWarnings(t *testing.T) {
+	seedNotificationConversation(t, false)
+	var output bytes.Buffer
+	db.DB = db.DB.Session(&gorm.Session{Logger: logger.New(log.New(&output, "", 0), logger.Config{LogLevel: logger.Warn})})
+	app := NewApp()
+	for _, instance := range []string{"", "account-1"} {
+		got, err := app.GetNotificationSettings(instance)
+		if err != nil || got != defaultNotificationSettings(instance) {
+			t.Fatalf("unexpected defaults for %q: %+v, %v", instance, got, err)
+		}
+		if _, err := app.SaveNotificationSettings(got); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if output.Len() != 0 {
+		t.Fatalf("expected missing settings to be silent, got %s", output.String())
+	}
+}
 
 func seedNotificationConversation(t *testing.T, isGroup bool) models.Conversation {
 	t.Helper()

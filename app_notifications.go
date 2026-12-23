@@ -77,10 +77,9 @@ func (a *App) GetNotificationSettings(providerInstanceID string) (models.Notific
 	if db.DB == nil {
 		return settings, nil
 	}
-	err := db.DB.Where("provider_instance_id = ?", providerInstanceID).First(&settings).Error
-	if err == gorm.ErrRecordNotFound {
-		return settings, nil
-	}
+	// Missing policies are expected: Find preserves defaults without logging
+	// ErrRecordNotFound on every incoming message.
+	err := db.DB.Where("provider_instance_id = ?", providerInstanceID).Limit(1).Find(&settings).Error
 	return settings, err
 }
 
@@ -105,12 +104,13 @@ func (a *App) SaveNotificationSettings(settings models.NotificationSettings) (mo
 	err := db.Transaction(db.DB, func(tx *gorm.DB) error {
 		settings = input
 		var existing models.NotificationSettings
-		err := tx.Where("provider_instance_id = ?", settings.ProviderInstanceID).First(&existing).Error
-		if err == nil {
+		result := tx.Where("provider_instance_id = ?", settings.ProviderInstanceID).Limit(1).Find(&existing)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected > 0 {
 			settings.ID = existing.ID
 			settings.CreatedAt = existing.CreatedAt
-		} else if err != gorm.ErrRecordNotFound {
-			return err
 		}
 		return tx.Save(&settings).Error
 	})

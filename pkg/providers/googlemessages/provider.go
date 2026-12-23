@@ -52,7 +52,7 @@ type Provider struct {
 	eventChan          chan core.ProviderEvent
 	instance           string
 	emoji              string
-	fullMediaRequests  map[string]struct{}
+	fullMediaRequests  map[string]fullMediaRequest
 }
 
 var _ core.Provider = (*Provider)(nil)
@@ -66,7 +66,7 @@ func NewProvider() *Provider {
 	return &Provider{
 		eventChan:         make(chan core.ProviderEvent, 500),
 		config:            make(core.ProviderConfig),
-		fullMediaRequests: make(map[string]struct{}),
+		fullMediaRequests: make(map[string]fullMediaRequest),
 	}
 }
 
@@ -926,7 +926,7 @@ func (p *Provider) mediaAttachmentsJSON(remote *gmproto.Message) string {
 		attachment, err := p.downloadMediaAttachment(client, remote.GetMessageID(), media)
 		if err == nil {
 			attachments = append(attachments, attachment)
-		} else {
+		} else if !errors.Is(err, errMediaNotAvailable) {
 			log.Printf("[%s] unable to download media for message %s: %v", providerID, remote.GetMessageID(), err)
 		}
 		// Google frequently sends only a thumbnail first. Asking for the full
@@ -992,7 +992,7 @@ func (p *Provider) downloadMediaAttachment(client *libgm.Client, messageID strin
 		usingThumbnail = true
 	}
 	if mediaID == "" && len(data) == 0 {
-		return models.Attachment{}, fmt.Errorf("media is not available yet")
+		return models.Attachment{}, errMediaNotAvailable
 	}
 	cacheID := mediaID
 	if cacheID == "" {
@@ -1036,24 +1036,15 @@ func (p *Provider) downloadMediaAttachment(client *libgm.Client, messageID strin
 
 func (p *Provider) requestFullMedia(client *libgm.Client, messageID, actionMessageID string) {
 	requestID := messageID + "\x00" + actionMessageID
-	p.mu.Lock()
-	if p.fullMediaRequests == nil {
-		p.fullMediaRequests = make(map[string]struct{})
-	}
-	if _, exists := p.fullMediaRequests[requestID]; exists {
-		p.mu.Unlock()
+	if !p.claimFullMediaRequest(requestID, time.Now()) {
 		return
 	}
-	p.fullMediaRequests[requestID] = struct{}{}
-	p.mu.Unlock()
 
 	go func() {
-		defer func() {
-			p.mu.Lock()
-			delete(p.fullMediaRequests, requestID)
-			p.mu.Unlock()
-		}()
-		if _, err := client.GetFullSizeImage(context.Background(), messageID, actionMessageID); err != nil {
+		defer func() { p.finishFullMediaRequest(requestID, time.Now()) }()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if _, err := client.GetFullSizeImage(ctx, messageID, actionMessageID); err != nil {
 			log.Printf("[%s] unable to request full media for message %s: %v", providerID, messageID, err)
 		}
 	}()
