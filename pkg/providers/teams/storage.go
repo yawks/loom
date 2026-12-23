@@ -527,8 +527,9 @@ func (p *Provider) repairStoredHTMLFormatting(client *msteams.Client) (map[strin
 	// Old conversions counted both <br> and the following source CRLF. The
 	// resulting Markdown has lost the distinction between source whitespace
 	// and intentional blank lines, so recover it from Teams, never by halving
-	// or collapsing all local newline runs.
-	converted := p.repairStoredLineBreaks(client, stored)
+	// or collapsing all local newline runs. Nested tables likewise require the
+	// original HTML to distinguish layout wrappers from actual data tables.
+	converted := p.repairStoredRemoteFormatting(client, stored)
 	for index := range stored {
 		message := &stored[index]
 		rawBody := message.Body
@@ -579,7 +580,7 @@ func (p *Provider) repairStoredHTMLFormatting(client *msteams.Client) (map[strin
 	return repaired, nil
 }
 
-func (p *Provider) repairStoredLineBreaks(client *msteams.Client, stored []models.Message) []bool {
+func (p *Provider) repairStoredRemoteFormatting(client *msteams.Client, stored []models.Message) []bool {
 	converted := make([]bool, len(stored))
 	if client == nil {
 		return converted
@@ -593,7 +594,7 @@ func (p *Provider) repairStoredLineBreaks(client *msteams.Client, stored []model
 		if len(jobs) == cap(jobs) {
 			break
 		}
-		if !message.IsDeleted && looksLikeLegacyDoubledLineBreaks(message.Body) {
+		if !message.IsDeleted && (looksLikeLegacyDoubledLineBreaks(message.Body) || legacyTeamsNestedTable.MatchString(message.Body)) {
 			jobs <- index
 		}
 	}
@@ -613,10 +614,16 @@ func (p *Provider) repairStoredLineBreaks(client *msteams.Client, stored []model
 				if err != nil || remote == nil || !(strings.EqualFold(remote.ContentType, "html") || looksLikeTeamsHTML(remote.Content)) {
 					continue
 				}
-				body := teamsHTMLToMarkdown(msteams.StripAMSAttachments(msteams.StripReplyBlockquote(remote.Content)))
+				cleanHTML := msteams.StripAMSAttachments(msteams.StripReplyBlockquote(remote.Content))
+				body := teamsHTMLToMarkdown(cleanHTML)
+				// Nested table repair must reproduce the complete old conversion
+				// exactly, so local edits or unrelated remote edits are preserved.
+				legacyNested := legacyTeamsNestedTable.MatchString(message.Body) &&
+					teamsHTMLToMarkdownTables(cleanHTML, false) == message.Body
 				// Do not replace a locally edited or otherwise divergent message.
-				// Repairs may only change whitespace, not its textual content.
-				if body != message.Body && strings.Join(strings.Fields(body), " ") == strings.Join(strings.Fields(message.Body), " ") {
+				// Apart from exact legacy nested-table conversions, repairs may
+				// only change whitespace, not textual content.
+				if body != message.Body && (legacyNested || strings.Join(strings.Fields(body), " ") == strings.Join(strings.Fields(message.Body), " ")) {
 					message.Body = body
 					converted[index] = true
 				}

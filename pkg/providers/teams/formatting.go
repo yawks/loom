@@ -36,6 +36,12 @@ func teamsReplyPreview(body string) string {
 // teamsHTMLToMarkdown preserves the formatting understood by Loom's Markdown
 // renderer while discarding Teams-specific HTML wrappers and attributes.
 func teamsHTMLToMarkdown(input string) string {
+	return teamsHTMLToMarkdownTables(input, true)
+}
+
+// flattenLayoutTables is false only to recognize the exact legacy conversion
+// before replacing a stored body from its authoritative remote HTML.
+func teamsHTMLToMarkdownTables(input string, flattenLayoutTables bool) string {
 	input = msteams.ReplaceInlineEmojis(input)
 	input = normalizeTeamsMarkdown(input)
 	canonicalTable := teamsMarkdownTableSeparator.MatchString(input)
@@ -79,6 +85,16 @@ func teamsHTMLToMarkdown(input string) string {
 			return
 		}
 		if tag == "table" {
+			if flattenLayoutTables && teamsTableHasNestedTable(node) {
+				// GFM cannot nest tables. Layout tables become blocks; leaf
+				// tables retain their rows, columns and inline formatting.
+				blockBoundary()
+				for child := node.FirstChild; child != nil; child = child.NextSibling {
+					render(child)
+				}
+				blockBoundary()
+				return
+			}
 			blockBoundary()
 			// A table cannot interrupt a list item's lazy continuation.
 			// Separate it from preceding prose/list content before its header.
@@ -209,6 +225,10 @@ func teamsHTMLToMarkdown(input string) string {
 		switch tag {
 		case "code":
 			out.WriteByte('`')
+		case "td", "th", "tr":
+			if flattenLayoutTables {
+				blockBoundary()
+			}
 		case "p", "div", "li":
 			// A trailing <br> already supplies the boundary. Likewise, a
 			// wrapper around blocks must not add another visible blank line.
@@ -242,6 +262,23 @@ func teamsHTMLToMarkdown(input string) string {
 	}
 	return normalized
 }
+
+func teamsTableHasNestedTable(node *html.Node) bool {
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.ElementNode && child.Data == "table" {
+			return true
+		}
+		if teamsTableHasNestedTable(child) {
+			return true
+		}
+	}
+	return false
+}
+
+// Legacy nested GFM tables contain an escaped separator inside a cell whose
+// line breaks were serialized as <br>. This is only a remote-repair candidate:
+// never decode escaped pipes in arbitrary canonical Markdown.
+var legacyTeamsNestedTable = regexp.MustCompile(`(?i)<br>\s*\\+\|\s*---\s*\\+\|`)
 
 var teamsHTMLSourceWhitespace = regexp.MustCompile(`[ \t\r\n]+`)
 

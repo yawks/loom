@@ -156,6 +156,92 @@ func TestTeamsTableBoundaryAfterInlineText(t *testing.T) {
 	}
 }
 
+const nestedReportingHTML = `<table><tr><td><strong>Focus INPI — point au mercredi 23/12 à 15h</strong></td></tr>` +
+	`<tr><td><strong style="color:#2B9B62">Indicateurs INPI</strong></td></tr>` +
+	`<tr><td><table><tr><td></td><td><strong>Évolution depuis le démarrage</strong>` +
+	`<table><tr><th>KPI</th><th>Journée ven. 18/12</th><th>15h mer. 23/12</th></tr>` +
+	`<tr><td>Appels</td><td>5 403</td><td>3 204</td></tr>` +
+	`<tr><td>Engagement</td><td>97,4 %</td><td>97,1 %</td></tr>` +
+	`</table></td></tr></table></td></tr></table>`
+
+func TestTeamsNestedReportingTables(t *testing.T) {
+	want := "**Focus INPI — point au mercredi 23/12 à 15h**\n" +
+		"<loom-style color=\"#2B9B62\">**Indicateurs INPI**</loom-style>\n" +
+		"**Évolution depuis le démarrage**\n\n" +
+		"| KPI | Journée ven. 18/12 | 15h mer. 23/12 |\n| --- | --- | --- |\n" +
+		"| Appels | 5 403 | 3 204 |\n| Engagement | 97,4 % | 97,1 % |"
+	if got := teamsHTMLToMarkdown(nestedReportingHTML); got != want {
+		t.Fatalf("nested reporting = %q, want %q", got, want)
+	}
+	legacy := teamsHTMLToMarkdownTables(nestedReportingHTML, false)
+	if !legacyTeamsNestedTable.MatchString(legacy) {
+		t.Fatalf("legacy nested table was not detected: %q", legacy)
+	}
+	if legacyTeamsNestedTable.MatchString(want) {
+		t.Fatal("canonical table considered legacy")
+	}
+}
+
+func TestTeamsStoredNestedTableRepair(t *testing.T) {
+	database := deletionTestDB(t)
+	broken := teamsHTMLToMarkdownTables(nestedReportingHTML, false)
+	messages := []models.Message{
+		{ProtocolConvID: "teams-1::room", ProtocolMsgID: "nested", Body: broken},
+		{ProtocolConvID: "teams-1::room", ProtocolMsgID: "changed", Body: "local edit\n\n" + broken},
+		{ProtocolConvID: "teams-1::room", ProtocolMsgID: "failed", Body: broken},
+		{ProtocolConvID: "teams-2::room", ProtocolMsgID: "other", Body: broken},
+	}
+	if err := database.Create(&messages).Error; err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	requested := make(map[string]int)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Path[strings.LastIndexByte(r.URL.Path, '/')+1:]
+		mu.Lock()
+		requested[id]++
+		mu.Unlock()
+		if id == "failed" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"id": id, "content": nestedReportingHTML, "contenttype": "html"})
+	}))
+	defer server.Close()
+	client, err := msteams.NewClient(msteams.ClientConfig{UserMRI: "8:orgid:self", AuthToken: "auth", SkypeToken: "skype", Endpoints: msteams.Endpoints{ChatSvcBase: server.URL}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	provider := NewProvider()
+	provider.instance = "teams-1"
+	repaired, err := provider.repairStoredHTMLFormatting(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(repaired) != 1 || len(repaired["room"]) != 1 || repaired["room"][0].ProtocolMsgID != "nested" {
+		t.Fatalf("unexpected repairs: %+v", repaired)
+	}
+	for index, original := range messages {
+		var stored models.Message
+		if err := database.First(&stored, original.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		want := original.Body
+		if index == 0 {
+			want = teamsHTMLToMarkdown(nestedReportingHTML)
+		}
+		if stored.Body != want {
+			t.Errorf("%s = %q, want %q", original.ProtocolMsgID, stored.Body, want)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(requested) != 3 || requested["other"] != 0 {
+		t.Fatalf("unexpected remote work: %+v", requested)
+	}
+}
+
 func TestTeamsReportingTableAfterListAndCaption(t *testing.T) {
 	input := "<p><strong>En bref</strong></p><ul><li>Trois sorties d'alerte.</li>" +
 		"<li>Dydu : +23,4 k€.</li></ul><p><strong>Chiffres clés</strong></p>" +
