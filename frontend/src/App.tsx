@@ -9,6 +9,7 @@ import { CaptureProtectionProvider } from "@/components/CaptureProtection";
 import { EventsOn } from "../wailsjs/runtime/runtime";
 import { IsWindowActive } from "../wailsjs/go/main/App";
 import { watchQueryActivity } from "@/lib/queryActivity";
+import { applyAccentColor } from "@/lib/accentColor";
 import { AIMessageDialog } from "@/components/AIMessageDialog";
 
 const queryClient = new QueryClient({
@@ -30,6 +31,7 @@ focusManager.setEventListener((focused) => watchQueryActivity(
 function AppContent() {
   useSystemNotifications();
   const theme = useAppStore((state) => state.theme);
+  const accentColor = useAppStore((state) => state.accentColor);
   const language = useAppStore((state) => state.language);
   const fontSize = useAppStore((state) => state.fontSize);
 
@@ -53,6 +55,7 @@ function AppContent() {
     const root = document.documentElement;
     const applyTheme = (isDark: boolean) => {
       root.classList.toggle("dark", isDark);
+      applyAccentColor(root, accentColor, isDark);
     };
 
     if (theme === "system") {
@@ -64,7 +67,7 @@ function AppContent() {
     } else {
       applyTheme(theme === "dark");
     }
-  }, [theme]);
+  }, [theme, accentColor]);
 
   useEffect(() => {
     // Initialize language on mount

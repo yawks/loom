@@ -86,6 +86,8 @@ interface RichTextComposerProps {
   onMount?: (element: HTMLElement | null) => void;
   onBlur?: (event: React.FocusEvent<HTMLElement>) => void;
   features: ReadonlySet<string>;
+  /** Drops the field frame when the parent already draws one. */
+  frameless?: boolean;
 }
 
 export const RichTextComposer = forwardRef<RichTextComposerHandle, RichTextComposerProps>(function RichTextComposer({
@@ -100,6 +102,7 @@ export const RichTextComposer = forwardRef<RichTextComposerHandle, RichTextCompo
   onMount,
   onBlur,
   features,
+  frameless = false,
 }, ref) {
   const emittedValue = useRef(value);
   const linkSelection = useRef<ComposerLinkSelection | null>(null);
@@ -246,7 +249,7 @@ export const RichTextComposer = forwardRef<RichTextComposerHandle, RichTextCompo
       editor={editor}
       onPaste={onPaste}
       onBlur={onBlur}
-      className={`rounded-md border border-input bg-background ring-offset-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2${disabled ? " cursor-not-allowed opacity-50" : ""}`}
+      className={`${frameless ? "" : "rounded-md border border-input bg-background ring-offset-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2"}${disabled ? " cursor-not-allowed opacity-50" : ""}`}
     />
   );
 });

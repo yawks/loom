@@ -163,7 +163,7 @@ function LinkPreviewContent({ url, isFromMe = false, isVisible }: LinkPreviewCar
       className={cn(
         "link-preview-card mt-2 h-60 w-full max-w-sm rounded-lg overflow-hidden border text-left transition-opacity hover:opacity-80",
         isFromMe
-          ? "border-white/20 bg-white/10"
+          ? "border-own-message-foreground/15 bg-own-message-foreground/5"
           : "border-border bg-card"
       )}
     >
@@ -192,7 +192,7 @@ function LinkPreviewContent({ url, isFromMe = false, isVisible }: LinkPreviewCar
       </div>
       <div className="link-preview-card__body h-24 overflow-hidden p-3 space-y-0.5">
         {domain && (
-          <p className={cn("link-preview-card__domain flex items-center gap-1.5 text-xs", isFromMe ? "text-white/60" : "text-muted-foreground")}>
+          <p className={cn("link-preview-card__domain flex items-center gap-1.5 text-xs", isFromMe ? "text-own-message-foreground/70" : "text-muted-foreground")}>
             {preview?.faviconURL && failedFaviconURL !== preview.faviconURL && (
               <img src={preview.faviconURL} alt="" className="h-3.5 w-3.5 shrink-0 object-contain" onError={() => setFailedFaviconURL(preview.faviconURL)} />
             )}
@@ -203,7 +203,7 @@ function LinkPreviewContent({ url, isFromMe = false, isVisible }: LinkPreviewCar
           {title}
         </p>
         {preview?.description && (
-          <p className={cn("link-preview-card__description text-xs line-clamp-2", isFromMe ? "text-white/70" : "text-muted-foreground")}>
+          <p className={cn("link-preview-card__description text-xs line-clamp-2", isFromMe ? "text-own-message-foreground/80" : "text-muted-foreground")}>
             {preview.description}
           </p>
         )}

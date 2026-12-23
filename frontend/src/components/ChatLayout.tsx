@@ -215,7 +215,7 @@ export function ChatLayout() {
         </div>
       ) : (
         <>
-          <div className="flex flex-1 min-h-0">
+          <div className="chat-layout__body flex flex-1 min-h-0 bg-sidebar-rail">
             {/* Column 1: Icon rail */}
             <ProviderFilterBar
               onOpenSettings={() => {
@@ -227,10 +227,11 @@ export function ChatLayout() {
             {/* Columns 2+3: Sidebar + Messages */}
             <ResizablePanelGroup
               direction="horizontal"
-              className="flex-1"
+              className="chat-layout__panels flex-1 pb-2 pr-2"
             >
               <ResizablePanel
                 id="contacts-panel"
+                className="chat-layout__contacts-panel rounded-xl border border-sidebar-border bg-sidebar"
                 defaultSize={22}
                 minSize={15}
               >
@@ -238,9 +239,10 @@ export function ChatLayout() {
                   <ContactList onOpenSearch={() => setIsSearchOpen(true)} />
                 </Suspense>
               </ResizablePanel>
-              <ResizableHandle withHandle />
+              <ResizableHandle withHandle className="chat-layout__resize-handle w-2 bg-transparent" />
               <ResizablePanel
                 id="messages-panel"
+                className="chat-layout__messages-panel rounded-xl border border-sidebar-border bg-background"
                 defaultSize={getMessagesPanelSize()}
                 minSize={30}
               >
@@ -283,9 +285,10 @@ export function ChatLayout() {
               </ResizablePanel>
               {shouldShowDetailsPanel && (
                 <>
-                  <ResizableHandle withHandle />
+                  <ResizableHandle withHandle className="chat-layout__resize-handle w-2 bg-transparent" />
                   <ResizablePanel
                     id="details-panel"
+                    className="chat-layout__details-panel rounded-xl border border-sidebar-border bg-sidebar-right"
                     defaultSize={25}
                     minSize={15}
                   >

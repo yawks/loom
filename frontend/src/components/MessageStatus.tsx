@@ -231,7 +231,7 @@ function StatusIcon({ status, className }: { status: MessageStatusType; classNam
   if (status === "read") {
     return (
       <CheckCheck
-        className={cn("h-3 w-3 text-green-500 dark:text-green-400", className)}
+        className={cn("h-3 w-3 text-green-600 dark:text-green-400", className)}
         aria-hidden="true"
       />
     );
@@ -416,7 +416,7 @@ export function MessageStatus({
     <div
       className={cn(
         "flex items-center justify-center",
-        layout === "irc" ? "ml-2" : "mt-1",
+        layout === "irc" && "ml-2",
         isAnimating && "animate-pulse"
       )}
       aria-label={statusLabel}

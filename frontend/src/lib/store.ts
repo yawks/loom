@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { core, models } from "../../wailsjs/go/models";
+import { DEFAULT_ACCENT_COLOR, isAccentColor } from "./accentColor";
 
 export type Theme = "light" | "dark" | "system";
 export type ContactSortOption = "alphabetical" | "last_message" | "unread" | "highlighted";
@@ -27,6 +28,8 @@ interface AppState {
   setShowConversationDetails: (show: boolean) => void;
   messageLayout: "bubble" | "irc";
   setMessageLayout: (layout: "bubble" | "irc") => void;
+  accentColor: string;
+  setAccentColor: (color: string) => void;
   theme: Theme;
   setTheme: (theme: Theme) => void;
   language: "en" | "fr";
@@ -110,6 +113,9 @@ const updateRecentlyViewed = (contactId: number) => {
   }
 };
 
+const savedAccentColor = loadFromStorage<unknown>("accentColor", DEFAULT_ACCENT_COLOR);
+const storedAccentColor = isAccentColor(savedAccentColor) ? savedAccentColor : DEFAULT_ACCENT_COLOR;
+
 export const useAppStore = create<AppState>((set, get) => ({
   selectedContact: null,
   setSelectedContact: (contact, skipHistory = false) => {
@@ -138,6 +144,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   setMessageLayout: (layout) => {
     set({ messageLayout: layout });
     saveToStorage("messageLayout", layout);
+  },
+  accentColor: storedAccentColor,
+  setAccentColor: (accentColor) => {
+    set({ accentColor });
+    saveToStorage("accentColor", accentColor);
   },
   theme: loadFromStorage<Theme>("theme", "system"),
   setTheme: (theme) => {

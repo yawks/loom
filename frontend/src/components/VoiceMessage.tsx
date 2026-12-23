@@ -470,11 +470,11 @@ export function VoiceMessage({
                     value={progress}
                     onChange={handleSliderChange}
                     className={`w-full h-1.5 rounded-full appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:rounded-full ${isFromMe
-                        ? "bg-white/30 [&::-webkit-slider-thumb]:bg-white"
+                        ? "bg-own-message-foreground/30 [&::-webkit-slider-thumb]:bg-own-message-foreground"
                         : "bg-primary/20 [&::-webkit-slider-thumb]:bg-primary"
                         }`}
                     style={{
-                        backgroundImage: `linear-gradient(to right, ${isFromMe ? "white" : "currentColor"} ${(progress / (duration || 1)) * 100}%, transparent ${(progress / (duration || 1)) * 100}%)`
+                        backgroundImage: `linear-gradient(to right, ${isFromMe ? "hsl(var(--own-message-foreground))" : "currentColor"} ${(progress / (duration || 1)) * 100}%, transparent ${(progress / (duration || 1)) * 100}%)`
                     }}
                 />
             );
@@ -505,8 +505,8 @@ export function VoiceMessage({
                         <div
                             key={i}
                             className={`flex-1 rounded-full transition-colors ${isPlayed
-                                ? (isFromMe ? "bg-white" : "bg-primary")
-                                : (isFromMe ? "bg-white/40" : "bg-primary/30")
+                                ? (isFromMe ? "bg-own-message-foreground" : "bg-primary")
+                                : (isFromMe ? "bg-own-message-foreground/40" : "bg-primary/30")
                                 }`}
                             style={{ height }}
                         />
@@ -517,7 +517,7 @@ export function VoiceMessage({
     }
 
     return (
-        <div className={`flex flex-col gap-1 px-3 ${layout === "bubble" ? "py-1" : "py-2"} rounded-xl ${widthClass} ${isFromMe ? "bg-blue-600 text-white" : "bg-muted/50 text-foreground border border-border"
+        <div className={`flex flex-col gap-1 px-3 ${layout === "bubble" ? "py-1" : "py-2"} rounded-xl ${widthClass} ${isFromMe ? "bg-own-message text-own-message-foreground" : "bg-muted/50 text-foreground border border-border"
             }`}>
           {loadError && <span role="alert" className="text-xs break-words">{t("audio_load_failed", { defaultValue: "Unable to load audio. Click play to retry." })} {loadError}</span>}
           <div className="flex items-center gap-3 w-full">
@@ -540,7 +540,7 @@ export function VoiceMessage({
                 onClick={togglePlay}
                 disabled={loadRequested && !audioUrl}
                 className={`flex items-center justify-center h-10 w-10 rounded-full shrink-0 transition-colors ${isFromMe
-                    ? "bg-white/20 hover:bg-white/30 text-white"
+                    ? "bg-own-message-foreground/20 hover:bg-own-message-foreground/30 text-own-message-foreground"
                     : "bg-primary/10 hover:bg-primary/20 text-primary"
                     }`}
             >
@@ -556,7 +556,7 @@ export function VoiceMessage({
                 title={t("download")}
                 aria-label={t("download")}
                 className={`flex items-center justify-center h-8 w-8 rounded-full shrink-0 transition-colors ${isFromMe
-                    ? "bg-white/20 hover:bg-white/30 text-white"
+                    ? "bg-own-message-foreground/20 hover:bg-own-message-foreground/30 text-own-message-foreground"
                     : "bg-primary/10 hover:bg-primary/20 text-primary"
                     }`}
             >
@@ -570,7 +570,7 @@ export function VoiceMessage({
                     title={t("transcribe_voice_message")}
                     aria-label={t("transcribe_voice_message")}
                     className={`flex items-center justify-center h-8 w-8 rounded-full shrink-0 transition-colors ${isFromMe
-                        ? "bg-white/20 hover:bg-white/30 text-white"
+                        ? "bg-own-message-foreground/20 hover:bg-own-message-foreground/30 text-own-message-foreground"
                         : "bg-primary/10 hover:bg-primary/20 text-primary"
                         }`}
                 >
@@ -588,14 +588,14 @@ export function VoiceMessage({
                           {Array.from({ length: 40 }, (_, i) => (
                               <div
                                   key={i}
-                                  className={`flex-1 rounded-full animate-pulse ${isFromMe ? "bg-white/30" : "bg-primary/20"}`}
+                                  className={`flex-1 rounded-full animate-pulse ${isFromMe ? "bg-own-message-foreground/30" : "bg-primary/20"}`}
                                   style={{ height: `${20 + Math.sin(i * 0.8) * 15 + 15}%` }}
                               />
                           ))}
                       </div>
                   ) : renderWaveform()}
                 </div>
-                <div className={`flex justify-between text-xs ${isFromMe ? "text-white/70" : "text-muted-foreground"}`}>
+                <div className={`flex justify-between text-xs ${isFromMe ? "text-own-message-foreground/70" : "text-muted-foreground"}`}>
                     <span>{formatTime(progress)}</span>
                     <span>{formatTime(duration)}</span>
                 </div>
@@ -604,7 +604,7 @@ export function VoiceMessage({
             <button
                 onClick={toggleSpeed}
                 className={`text-xs font-medium px-2 py-1 rounded-md transition-colors ${isFromMe
-                    ? "bg-white/20 hover:bg-white/30 text-white"
+                    ? "bg-own-message-foreground/20 hover:bg-own-message-foreground/30 text-own-message-foreground"
                     : "bg-primary/10 hover:bg-primary/20 text-primary"
                     }`}
             >
@@ -613,7 +613,7 @@ export function VoiceMessage({
           </div>
 
           {showTranscription && transcription && (
-              <div className={`flex items-start gap-2 border-t pt-2 ${isFromMe ? "border-white/20 text-white/90" : "border-border text-foreground/90"}`}>
+              <div className={`flex items-start gap-2 border-t pt-2 ${isFromMe ? "border-own-message-foreground/20 text-own-message-foreground/90" : "border-border text-foreground/90"}`}>
                   <p className="flex-1 text-sm leading-relaxed">{transcription}</p>
                   <div className="flex items-center gap-1 shrink-0">
                       {speechLocales.length > 0 && (
@@ -621,7 +621,7 @@ export function VoiceMessage({
                               <PopoverTrigger asChild>
                                   <button
                                       className={`text-[11px] font-medium px-1.5 py-0.5 rounded flex items-center gap-1 transition-colors ${
-                                          isFromMe ? "bg-white/20 hover:bg-white/30 text-white" : "bg-muted hover:bg-accent text-foreground"
+                                          isFromMe ? "bg-own-message-foreground/20 hover:bg-own-message-foreground/30 text-own-message-foreground" : "bg-muted hover:bg-accent text-foreground"
                                       }`}
                                       title={t("transcription_language")}
                                       aria-label={t("transcription_language")}
@@ -688,7 +688,7 @@ export function VoiceMessage({
               </div>
           )}
           {showTranscription && transcriptionError && (
-              <div className={`flex items-start justify-between gap-2 border-t pt-2 text-xs ${isFromMe ? "border-white/20 text-white/80" : "border-border text-destructive"}`}>
+              <div className={`flex items-start justify-between gap-2 border-t pt-2 text-xs ${isFromMe ? "border-own-message-foreground/20 text-own-message-foreground/80" : "border-border text-destructive"}`}>
                   <p className="flex-1">
                       {transcriptionError.replace(/^Error:\s*/, "") || t("voice_transcription_failed")}
                   </p>
@@ -697,7 +697,7 @@ export function VoiceMessage({
                           <PopoverTrigger asChild>
                               <button
                                   className={`text-[11px] font-medium px-1.5 py-0.5 rounded flex items-center gap-1 transition-colors shrink-0 ${
-                                      isFromMe ? "bg-white/20 hover:bg-white/30 text-white" : "bg-muted hover:bg-accent text-foreground"
+                                      isFromMe ? "bg-own-message-foreground/20 hover:bg-own-message-foreground/30 text-own-message-foreground" : "bg-muted hover:bg-accent text-foreground"
                                   }`}
                                   title={t("transcription_language")}
                               >

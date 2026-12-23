@@ -55,9 +55,9 @@ export function TypingIndicator({ conversationId, variant = "input" }: TypingInd
 
   const dots = (
     <span className="flex gap-0.5 shrink-0" aria-hidden="true">
-      <span className="h-1.5 w-1.5 rounded-full bg-blue-500 animate-bounce [animation-delay:-0.3s]" />
-      <span className="h-1.5 w-1.5 rounded-full bg-blue-500 animate-bounce [animation-delay:-0.15s]" />
-      <span className="h-1.5 w-1.5 rounded-full bg-blue-500 animate-bounce" />
+      <span className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.3s]" />
+      <span className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.15s]" />
+      <span className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce" />
     </span>
   );
 

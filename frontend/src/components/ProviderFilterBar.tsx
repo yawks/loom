@@ -261,7 +261,7 @@ export function ProviderFilterBar({
     <span className="provider-filter-bar__unread-badges absolute -right-1 -top-1 flex flex-col items-end gap-0.5 pointer-events-none">
       {counts.tracked > 0 && (
         <span
-          className="provider-filter-bar__unread-badge h-4 min-w-4 rounded-full bg-blue-600 px-0.5 text-center text-[10px] font-bold leading-4 text-white dark:bg-blue-500"
+          className="provider-filter-bar__unread-badge h-4 min-w-4 rounded-full bg-primary px-0.5 text-center text-[10px] font-bold leading-4 text-primary-foreground"
           aria-label={t("tracked_unread_badge_aria", { count: counts.tracked })}
         >
           {formatUnreadCount(counts.tracked)}
@@ -282,7 +282,7 @@ export function ProviderFilterBar({
     "provider-filter-bar__rail-btn h-9 w-9 flex items-center justify-center rounded-lg relative transition-colors hover:bg-black/5 dark:hover:bg-white/10 text-sidebar-rail-foreground cursor-pointer border-0 bg-transparent";
 
   return (
-    <div className="provider-filter-bar w-14 flex-none flex flex-col items-center gap-1 py-3 bg-sidebar-rail border-r border-black/20">
+    <div className="provider-filter-bar w-14 flex-none flex flex-col items-center gap-1 py-3 bg-sidebar-rail">
       {/* App logo */}
       <div className="provider-filter-bar__logo mb-2">
         <img
@@ -292,7 +292,7 @@ export function ProviderFilterBar({
         />
       </div>
 
-      <div className="w-8 h-px bg-white/10 mb-1" />
+      <div className="w-8 h-px bg-sidebar-border mb-1" />
 
       {/* "All" button — only when 2+ providers */}
       {configuredProviders.length >= 2 && (
@@ -301,7 +301,7 @@ export function ProviderFilterBar({
             railButtonClass,
             "provider-filter-bar__all-button",
             selectedProviderFilter === null &&
-              "bg-black/10 text-foreground dark:bg-white/15 dark:text-white"
+              "bg-primary/15 text-primary"
           )}
           onClick={() => setSelectedProviderFilter(null)}
           title={t("all") || "All"}
@@ -328,7 +328,7 @@ export function ProviderFilterBar({
             className={cn(
               railButtonClass,
               "provider-filter-bar__provider-button",
-              isSelected && "bg-black/10 text-foreground dark:bg-white/15 dark:text-white"
+              isSelected && "bg-primary/15 text-primary"
             )}
             onClick={() => setSelectedProviderFilter(instanceId)}
             title={syncError ? `${displayName} — ${syncError}` : syncTitle}

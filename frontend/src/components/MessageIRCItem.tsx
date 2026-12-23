@@ -210,7 +210,7 @@ export function MessageIRCItem({
               <span className="text-xs text-muted-foreground mt-1">{timeString}</span>
             </>
           ) : (
-            <span className="text-xs text-muted-foreground" style={{ marginTop: "10px", lineHeight: "inherit" }}>
+            <span className="message-irc__continuation-time text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" style={{ marginTop: "10px", lineHeight: "inherit" }}>
               {timeString}
             </span>
           )}
@@ -280,7 +280,7 @@ export function MessageIRCItem({
                         )}
                         {message.quotedMessageId && message.quotedBody && (
                           <div
-                            className="mb-2 pl-3 pr-2 py-1.5 border-l-[3px] border-purple-600 dark:border-purple-400 bg-muted/40 hover:bg-muted/70 cursor-pointer rounded-r transition-colors text-left"
+                            className="mb-2 pl-3 pr-2 py-1.5 border-l-[3px] border-primary bg-muted/40 hover:bg-muted/70 cursor-pointer rounded-r transition-colors text-left"
                             onClick={() => {
                               const quotedId = message.quotedMessageId || "";
                               const quotedMessage = mainMessages.find((m) => m.protocolMsgId === quotedId || getMessageDomId(m) === quotedId);
@@ -290,7 +290,7 @@ export function MessageIRCItem({
                               if (quotedIdx >= 0) virtuosoRef.current?.scrollToIndex({ index: quotedIdx, behavior: "smooth", align: "center" });
                             }}
                           >
-                            <div className="text-xs font-semibold text-purple-700 dark:text-purple-400 mb-0.5 text-left flex items-center gap-1.5">
+                            <div className="text-xs font-semibold text-primary mb-0.5 text-left flex items-center gap-1.5">
                               {getQuotedSenderDisplayName(message, mainMessages, participantNames, currentUserId, t("you"), t("contact"))}
                             </div>
                             <div className="text-xs md:text-sm text-foreground/80 line-clamp-2 text-left">

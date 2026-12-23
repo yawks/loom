@@ -1226,9 +1226,10 @@ export function ChatInput({ onFileUploadRequest, replyingToMessage, onCancelRepl
           }}
         />
       )}
+      <div className="chat-input__card mx-3 mb-3 mt-1 rounded-2xl border border-input bg-card transition-shadow focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
       {/* Reply preview */}
       {replyingToMessage && (
-        <div className="px-4 pt-3 pb-2 border-t bg-muted/30 flex items-center gap-3">
+        <div className="chat-input__reply rounded-t-2xl px-4 pt-3 pb-2 border-b bg-muted/50 flex items-center gap-3">
           <div className="flex-1 flex items-center gap-2 min-w-0">
             <Avatar className="h-6 w-6 shrink-0">
               <AvatarImage src={replyingToMessage.senderAvatarUrl} />
@@ -1279,16 +1280,140 @@ export function ChatInput({ onFileUploadRequest, replyingToMessage, onCancelRepl
       {/* Message input */}
       <div
         className={cn(
-          "p-4 border-t flex items-end space-x-2 transition-colors",
-          isDragging && "bg-muted/50",
-          replyingToMessage && "border-t-0"
+          "chat-input__body flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl p-2 transition-colors",
+          isDragging && "bg-muted/50"
         )}
         onDragEnter={handleDragEnter}
         onDragLeave={handleDragLeave}
         onDragOver={handleDragOver}
         onDrop={handleDrop}
       >
-        <div className="flex items-center space-x-2 flex-1">
+        <div className="chat-input__editor relative basis-full">
+          {mentionMatch && mentionSuggestions.length > 0 && (
+            <div role="listbox" aria-label={t("mention_participant")} className="absolute bottom-full left-0 z-30 mb-1 max-h-[408px] w-72 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
+              {mentionSuggestions.map((participant, index) => (
+                <button key={participant.userId} type="button" role="option" aria-selected={index === activeMentionIndex}
+                  className={cn("flex h-10 w-full items-center gap-2 rounded px-2 text-left text-sm", index === activeMentionIndex && "bg-accent")}
+                  onMouseDown={(event) => { event.preventDefault(); chooseMention(participant); }}>
+                  <Avatar className="h-7 w-7 shrink-0">
+                    <AvatarImage src={participant.avatarUrl} alt={participant.displayName} />
+                    <AvatarFallback className="text-[10px]">
+                      {participant.displayName.substring(0, 2).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="truncate">{participant.displayName}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {isFormattingToolbarOpen && (
+            <div
+              className="left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-0.5 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+              style={{ position: "absolute", bottom: "calc(100% + 1.25rem)" }}
+              onMouseDown={(event) => {
+                if (!(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLSelectElement)) {
+                  event.preventDefault();
+                }
+              }}
+            >
+              {isLinkEditorOpen ? (
+                <form
+                  className="flex items-center gap-1"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    addLink();
+                  }}
+                >
+                  <input
+                    autoFocus
+                    type="url"
+                    value={linkUrl}
+                    aria-label={t("format_link_prompt")}
+                    className="h-7 w-56 rounded border border-input bg-background px-2 text-xs outline-none focus:ring-1 focus:ring-ring"
+                    onChange={(event) => setLinkUrl(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        setIsLinkEditorOpen(false);
+                        if (composerMode === "wysiwyg") richComposerRef.current?.focus();
+                        else textareaRef.current?.focus();
+                      }
+                    }}
+                  />
+                  <Button type="submit" size="sm" className="h-7 px-2 text-xs" disabled={!/^https?:\/\/\S+$/i.test(linkUrl.trim())}>
+                    {t("format_link_apply")}
+                  </Button>
+                </form>
+              ) : (
+                <>
+                  <div className="mr-1 flex rounded border bg-background p-0.5">
+                    <button type="button" className={cn("rounded px-2 py-1 text-xs", composerMode === "wysiwyg" && "bg-accent font-medium")} onClick={() => setComposerMode("wysiwyg")}>{t("composer_mode_wysiwyg")}</button>
+                    <button type="button" className={cn("rounded px-2 py-1 text-xs", composerMode === "markdown" && "bg-accent font-medium")} onClick={() => setComposerMode("markdown")}>{t("composer_mode_markdown")}</button>
+                  </div>
+                  {formattingFeatures.has("bold") && <button type="button" title={t("format_bold")} aria-label={t("format_bold")} className="rounded p-1.5 hover:bg-accent" onClick={makeBold}><Bold className="h-4 w-4" /></button>}
+                  {formattingFeatures.has("italic") && <button type="button" title={t("format_italic")} aria-label={t("format_italic")} className="rounded p-1.5 hover:bg-accent" onClick={makeItalic}><Italic className="h-4 w-4" /></button>}
+                  {formattingFeatures.has("underline") && <button type="button" title={t("format_underline")} aria-label={t("format_underline")} className="rounded p-1.5 hover:bg-accent" onClick={makeUnderline}><Underline className="h-4 w-4" /></button>}
+                  {formattingFeatures.has("strikethrough") && <button type="button" title={t("format_strikethrough")} aria-label={t("format_strikethrough")} className="rounded p-1.5 hover:bg-accent" onClick={makeStrikethrough}><Strikethrough className="h-4 w-4" /></button>}
+                  {formattingFeatures.has("inline_code") && <button type="button" title={t("format_inline_code")} aria-label={t("format_inline_code")} className="rounded p-1.5 hover:bg-accent" onClick={makeInlineCode}><CodeXml className="h-4 w-4" /></button>}
+                  {formattingFeatures.has("code_block") && <button type="button" title={t("format_code_block")} aria-label={t("format_code_block")} className="rounded p-1.5 hover:bg-accent" onClick={makeCodeBlock}><Code className="h-4 w-4" /></button>}
+                  {formattingFeatures.has("link") && <button type="button" title={t("format_link")} aria-label={t("format_link")} className="rounded p-1.5 hover:bg-accent" onClick={openLinkEditor}><Link className="h-4 w-4" /></button>}
+                  {formattingFeatures.has("bulleted_list") && <button type="button" title={t("format_bulleted_list")} aria-label={t("format_bulleted_list")} className="rounded p-1.5 hover:bg-accent" onClick={makeBulletedList}><List className="h-4 w-4" /></button>}
+                  {formattingFeatures.has("numbered_list") && <button type="button" title={t("format_numbered_list")} aria-label={t("format_numbered_list")} className="rounded p-1.5 hover:bg-accent" onClick={makeNumberedList}><ListOrdered className="h-4 w-4" /></button>}
+                  {formattingFeatures.has("text_color") && (
+                    <label className="relative cursor-pointer rounded p-1.5 hover:bg-accent" title={t("format_text_color")}><Baseline className="h-4 w-4" /><input type="color" className="absolute inset-0 cursor-pointer opacity-0" onChange={(event) => composerMode === "wysiwyg" ? richComposerRef.current?.setColor(event.target.value) : replaceSelection(`<loom-style color="${event.target.value}">`, "</loom-style>")} /></label>
+                  )}
+                  {formattingFeatures.has("background_color") && (
+                    <label className="relative cursor-pointer rounded p-1.5 hover:bg-accent" title={t("format_background_color")}><Highlighter className="h-4 w-4" /><input type="color" className="absolute inset-0 cursor-pointer opacity-0" onChange={(event) => composerMode === "wysiwyg" ? richComposerRef.current?.setBackgroundColor(event.target.value) : replaceSelection(`<loom-style background="${event.target.value}">`, "</loom-style>")} /></label>
+                  )}
+                  {formattingFeatures.has("font_size") && (
+                    <select className="h-7 rounded border bg-background px-1 text-xs" defaultValue="14px" aria-label={t("format_font_size")} onChange={(event) => composerMode === "wysiwyg" ? richComposerRef.current?.setFontSize(event.target.value) : replaceSelection(`<loom-style size="${event.target.value}">`, "</loom-style>")}>
+                      <option value="12px">12</option><option value="14px">14</option><option value="16px">16</option><option value="18px">18</option><option value="24px">24</option>
+                    </select>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+          {composerMode === "wysiwyg" ? (
+            <RichTextComposer
+              key={`${activeAccount?.providerInstanceId ?? "none"}:${[...formattingFeatures].join(",")}`}
+              ref={richComposerRef}
+              value={message}
+              onChange={handleRichMessageChange}
+              onCursorPrefixChange={setRichCursorPrefix}
+              onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
+              onHeightChange={onHeightChange}
+              onMount={onTextareaMount}
+              disabled={isThreadOpen}
+              placeholder={t("type_a_message")}
+              features={formattingFeatures}
+              frameless
+            />
+          ) : (
+            <textarea
+              ref={mountTextarea}
+              value={message}
+              onChange={handleMessageChange}
+              onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
+              onSelect={updateTextSelection}
+              onClick={(event) => setMentionCursor(event.currentTarget.selectionStart)}
+              onBlur={() => {
+                if (!isLinkEditorOpen && !isFormattingToolbarOpen) setTextSelection(null);
+              }}
+              disabled={isThreadOpen}
+              placeholder={t("type_a_message")}
+              className="block w-full min-h-[40px] max-h-[200px] resize-none border-0 bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+              rows={1}
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck="false"
+              {...{ writingsuggestions: "false" }}
+            />
+          )}
+        </div>
+
+        <div className="chat-input__tools flex flex-1 items-center gap-1">
           <Button
             variant="ghost"
             size="icon"
@@ -1369,130 +1494,6 @@ export function ChatInput({ onFileUploadRequest, replyingToMessage, onCancelRepl
           >
             <Pilcrow className="h-4 w-4" />
           </Button>
-
-          <div className="relative flex-1">
-            {mentionMatch && mentionSuggestions.length > 0 && (
-              <div role="listbox" aria-label={t("mention_participant")} className="absolute bottom-full left-0 z-30 mb-1 max-h-[408px] w-72 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
-                {mentionSuggestions.map((participant, index) => (
-                  <button key={participant.userId} type="button" role="option" aria-selected={index === activeMentionIndex}
-                    className={cn("flex h-10 w-full items-center gap-2 rounded px-2 text-left text-sm", index === activeMentionIndex && "bg-accent")}
-                    onMouseDown={(event) => { event.preventDefault(); chooseMention(participant); }}>
-                    <Avatar className="h-7 w-7 shrink-0">
-                      <AvatarImage src={participant.avatarUrl} alt={participant.displayName} />
-                      <AvatarFallback className="text-[10px]">
-                        {participant.displayName.substring(0, 2).toUpperCase()}
-                      </AvatarFallback>
-                    </Avatar>
-                    <span className="truncate">{participant.displayName}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {isFormattingToolbarOpen && (
-              <div
-                className="left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-0.5 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
-                style={{ position: "absolute", bottom: "calc(100% + 1.25rem)" }}
-                onMouseDown={(event) => {
-                  if (!(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLSelectElement)) {
-                    event.preventDefault();
-                  }
-                }}
-              >
-                {isLinkEditorOpen ? (
-                  <form
-                    className="flex items-center gap-1"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      addLink();
-                    }}
-                  >
-                    <input
-                      autoFocus
-                      type="url"
-                      value={linkUrl}
-                      aria-label={t("format_link_prompt")}
-                      className="h-7 w-56 rounded border border-input bg-background px-2 text-xs outline-none focus:ring-1 focus:ring-ring"
-                      onChange={(event) => setLinkUrl(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape") {
-                          setIsLinkEditorOpen(false);
-                          if (composerMode === "wysiwyg") richComposerRef.current?.focus();
-                          else textareaRef.current?.focus();
-                        }
-                      }}
-                    />
-                    <Button type="submit" size="sm" className="h-7 px-2 text-xs" disabled={!/^https?:\/\/\S+$/i.test(linkUrl.trim())}>
-                      {t("format_link_apply")}
-                    </Button>
-                  </form>
-                ) : (
-                  <>
-                    <div className="mr-1 flex rounded border bg-background p-0.5">
-                      <button type="button" className={cn("rounded px-2 py-1 text-xs", composerMode === "wysiwyg" && "bg-accent font-medium")} onClick={() => setComposerMode("wysiwyg")}>{t("composer_mode_wysiwyg")}</button>
-                      <button type="button" className={cn("rounded px-2 py-1 text-xs", composerMode === "markdown" && "bg-accent font-medium")} onClick={() => setComposerMode("markdown")}>{t("composer_mode_markdown")}</button>
-                    </div>
-                    {formattingFeatures.has("bold") && <button type="button" title={t("format_bold")} aria-label={t("format_bold")} className="rounded p-1.5 hover:bg-accent" onClick={makeBold}><Bold className="h-4 w-4" /></button>}
-                    {formattingFeatures.has("italic") && <button type="button" title={t("format_italic")} aria-label={t("format_italic")} className="rounded p-1.5 hover:bg-accent" onClick={makeItalic}><Italic className="h-4 w-4" /></button>}
-                    {formattingFeatures.has("underline") && <button type="button" title={t("format_underline")} aria-label={t("format_underline")} className="rounded p-1.5 hover:bg-accent" onClick={makeUnderline}><Underline className="h-4 w-4" /></button>}
-                    {formattingFeatures.has("strikethrough") && <button type="button" title={t("format_strikethrough")} aria-label={t("format_strikethrough")} className="rounded p-1.5 hover:bg-accent" onClick={makeStrikethrough}><Strikethrough className="h-4 w-4" /></button>}
-                    {formattingFeatures.has("inline_code") && <button type="button" title={t("format_inline_code")} aria-label={t("format_inline_code")} className="rounded p-1.5 hover:bg-accent" onClick={makeInlineCode}><CodeXml className="h-4 w-4" /></button>}
-                    {formattingFeatures.has("code_block") && <button type="button" title={t("format_code_block")} aria-label={t("format_code_block")} className="rounded p-1.5 hover:bg-accent" onClick={makeCodeBlock}><Code className="h-4 w-4" /></button>}
-                    {formattingFeatures.has("link") && <button type="button" title={t("format_link")} aria-label={t("format_link")} className="rounded p-1.5 hover:bg-accent" onClick={openLinkEditor}><Link className="h-4 w-4" /></button>}
-                    {formattingFeatures.has("bulleted_list") && <button type="button" title={t("format_bulleted_list")} aria-label={t("format_bulleted_list")} className="rounded p-1.5 hover:bg-accent" onClick={makeBulletedList}><List className="h-4 w-4" /></button>}
-                    {formattingFeatures.has("numbered_list") && <button type="button" title={t("format_numbered_list")} aria-label={t("format_numbered_list")} className="rounded p-1.5 hover:bg-accent" onClick={makeNumberedList}><ListOrdered className="h-4 w-4" /></button>}
-                    {formattingFeatures.has("text_color") && (
-                      <label className="relative cursor-pointer rounded p-1.5 hover:bg-accent" title={t("format_text_color")}><Baseline className="h-4 w-4" /><input type="color" className="absolute inset-0 cursor-pointer opacity-0" onChange={(event) => composerMode === "wysiwyg" ? richComposerRef.current?.setColor(event.target.value) : replaceSelection(`<loom-style color="${event.target.value}">`, "</loom-style>")} /></label>
-                    )}
-                    {formattingFeatures.has("background_color") && (
-                      <label className="relative cursor-pointer rounded p-1.5 hover:bg-accent" title={t("format_background_color")}><Highlighter className="h-4 w-4" /><input type="color" className="absolute inset-0 cursor-pointer opacity-0" onChange={(event) => composerMode === "wysiwyg" ? richComposerRef.current?.setBackgroundColor(event.target.value) : replaceSelection(`<loom-style background="${event.target.value}">`, "</loom-style>")} /></label>
-                    )}
-                    {formattingFeatures.has("font_size") && (
-                      <select className="h-7 rounded border bg-background px-1 text-xs" defaultValue="14px" aria-label={t("format_font_size")} onChange={(event) => composerMode === "wysiwyg" ? richComposerRef.current?.setFontSize(event.target.value) : replaceSelection(`<loom-style size="${event.target.value}">`, "</loom-style>")}>
-                        <option value="12px">12</option><option value="14px">14</option><option value="16px">16</option><option value="18px">18</option><option value="24px">24</option>
-                      </select>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-            {composerMode === "wysiwyg" ? (
-              <RichTextComposer
-                key={`${activeAccount?.providerInstanceId ?? "none"}:${[...formattingFeatures].join(",")}`}
-                ref={richComposerRef}
-                value={message}
-                onChange={handleRichMessageChange}
-                onCursorPrefixChange={setRichCursorPrefix}
-                onKeyDown={handleKeyDown}
-                onPaste={handlePaste}
-                onHeightChange={onHeightChange}
-                onMount={onTextareaMount}
-                disabled={isThreadOpen}
-                placeholder={t("type_a_message")}
-                features={formattingFeatures}
-              />
-            ) : (
-              <textarea
-                ref={mountTextarea}
-                value={message}
-                onChange={handleMessageChange}
-                onKeyDown={handleKeyDown}
-                onPaste={handlePaste}
-                onSelect={updateTextSelection}
-                onClick={(event) => setMentionCursor(event.currentTarget.selectionStart)}
-                onBlur={() => {
-                  if (!isLinkEditorOpen && !isFormattingToolbarOpen) setTextSelection(null);
-                }}
-                disabled={isThreadOpen}
-                placeholder={t("type_a_message")}
-                className="block w-full min-h-[40px] max-h-[200px] resize-none rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                rows={1}
-                autoCorrect="off"
-                autoComplete="off"
-                spellCheck="false"
-                {...{ writingsuggestions: "false" }}
-              />
-            )}
-          </div>
         </div>
 
         {hasMessage && (
@@ -1536,6 +1537,7 @@ export function ChatInput({ onFileUploadRequest, replyingToMessage, onCancelRepl
             </Button>
           )
         )}
+      </div>
       </div>
     </div>
     <ToastContainer toasts={toasts} onClose={closeToast} />

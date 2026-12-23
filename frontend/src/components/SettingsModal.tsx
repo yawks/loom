@@ -4,6 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { AccentColorSettings } from "@/components/AccentColorSettings";
 import { GifSettings } from "@/components/GifSettings";
 import { ProviderSettings } from "@/components/ProvidersModal";
 import { NotificationSettings } from "@/components/NotificationSettings";
@@ -272,6 +273,8 @@ export function SettingsModal({
               </PopoverContent>
             </Popover>
           </div>
+          <div className="border-t" />
+          <AccentColorSettings />
           <div className="border-t" />
           <div className="space-y-3">
             <div className="text-sm font-semibold">

@@ -186,13 +186,13 @@ function ThreadParentMessage({
             </Avatar>
           </button>
         )}
-        <div className={cn("rounded-lg p-2 text-left max-w-[80%]", message.isFromMe ? "bg-blue-600 text-white" : "bg-muted text-foreground")}>
+        <div className={cn("rounded-2xl px-3 py-2 text-left max-w-[80%]", message.isFromMe ? "bg-own-message text-own-message-foreground" : "bg-muted text-foreground")}>
           <MessageText text={message.body} mentions={message.mentions} providerInstanceId={providerInstanceId} emojiSize={14} isFromMe={message.isFromMe} />
           {message.attachments && message.attachments.trim() !== "" && (
             <MessageAttachments attachments={message.attachments} conversationID="" messageID={message.protocolMsgId || String(message.id ?? "")} isFromMe={message.isFromMe} layout="bubble" providerInstanceId={providerInstanceId} />
           )}
-          <p className={cn("text-xs mt-1", message.isFromMe ? "text-blue-100" : "text-muted-foreground")}>
-            {timestamp.toLocaleTimeString()}
+          <p className={cn("text-xs mt-1", message.isFromMe ? "text-own-message-foreground/70" : "text-muted-foreground")}>
+            {timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </p>
         </div>
         {message.isFromMe && (
@@ -960,9 +960,9 @@ export function ThreadView() {
                     {editingMessageId !== messageId && (
                       <div
                         className={cn(
-                          "opacity-0 group-hover/bubble:opacity-100 transition-opacity mb-1",
-                          openActionsMessageId === messageId ? "opacity-100" : "focus-within:opacity-100",
-                          message.isFromMe ? "self-end" : "self-start"
+                          "thread-view__actions absolute bottom-full z-20 -mb-1.5 opacity-0 pointer-events-none transition-opacity group-hover/bubble:opacity-100 group-hover/bubble:pointer-events-auto has-[:focus-visible]:opacity-100 has-[:focus-visible]:pointer-events-auto has-[[data-state=open]]:opacity-100 has-[[data-state=open]]:pointer-events-auto",
+                          openActionsMessageId === messageId && "opacity-100 pointer-events-auto",
+                          message.isFromMe ? "right-0" : "left-0"
                         )}
                       >
                         <MessageActions
@@ -982,8 +982,8 @@ export function ThreadView() {
                       </div>
                     )}
                     <div
-                      className={`rounded-lg p-2 text-left ${message.isFromMe
-                          ? "bg-blue-600 text-white"
+                      className={`rounded-2xl px-3 py-2 text-left ${message.isFromMe
+                          ? "bg-own-message text-own-message-foreground"
                           : "bg-muted text-foreground"
                         }`}
                     >
@@ -1021,19 +1021,19 @@ export function ThreadView() {
                               className={cn(
                                 "mb-2 pl-3 pr-2 py-1.5 border-l-[3px] rounded-r transition-colors text-left",
                                 message.isFromMe
-                                  ? "border-white/70 bg-black/10 hover:bg-black/20"
-                                  : "border-purple-600 dark:border-purple-400 bg-muted/40 hover:bg-muted/70"
+                                  ? "border-primary bg-own-message-foreground/5 hover:bg-own-message-foreground/10"
+                                  : "border-primary bg-background/60 hover:bg-background"
                               )}
                             >
                               <div
                                 className={cn(
                                   "text-xs font-semibold mb-0.5 text-left flex items-center gap-1.5",
-                                  message.isFromMe ? "text-white/90" : "text-purple-700 dark:text-purple-400"
+                                  "text-primary"
                                 )}
                               >
                                 {getQuotedSenderDisplayName(message, selectedThreadParentMessage ? [selectedThreadParentMessage, ...sortedThreadMessages] : sortedThreadMessages, undefined, currentUserId, t("you"), t("contact"))}
                               </div>
-                              <div className={cn("text-xs md:text-sm line-clamp-2 text-left", message.isFromMe ? "text-white/80" : "text-foreground/80")}>
+                              <div className={cn("text-xs md:text-sm line-clamp-2 text-left", message.isFromMe ? "text-own-message-foreground/80" : "text-foreground/80")}>
                                 <MessageText text={message.quotedBody} providerInstanceId={providerInstanceId} emojiSize={14} isFromMe={message.isFromMe} />
                               </div>
                             </div>
@@ -1056,10 +1056,10 @@ export function ThreadView() {
                             />
                           )}
                           <p
-                            className={`text-xs mt-1 text-left ${message.isFromMe ? "text-blue-100" : "text-muted-foreground"
+                            className={`text-xs mt-1 text-left ${message.isFromMe ? "text-own-message-foreground/70" : "text-muted-foreground"
                               }`}
                           >
-                            {timeToDate(message.timestamp).toLocaleTimeString()}
+                            {timeToDate(message.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                           </p>
                         </>
                       )}
@@ -1163,7 +1163,7 @@ export function ThreadView() {
                           <span className="text-xs text-muted-foreground mt-1">{timeString}</span>
                         </>
                       ) : (
-                        <span className="text-xs text-muted-foreground leading-none" style={{ marginTop: '10px' }}>{timeString}</span>
+                        <span className="thread-view__continuation-time text-xs text-muted-foreground leading-none opacity-0 transition-opacity group-hover:opacity-100" style={{ marginTop: '10px' }}>{timeString}</span>
                       )}
                     </div>
                     <div className="flex flex-col items-start ml-5 flex-1 min-w-0 text-left">
@@ -1204,8 +1204,8 @@ export function ThreadView() {
                           </span>
                           <div className="text-left">
                             {message.quotedMessageId && message.quotedBody && (
-                              <div className="mb-2 pl-3 pr-2 py-1.5 border-l-[3px] border-purple-600 dark:border-purple-400 bg-muted/40 hover:bg-muted/70 rounded-r transition-colors text-left">
-                                <div className="text-xs font-semibold text-purple-700 dark:text-purple-400 mb-0.5 text-left flex items-center gap-1.5">
+                              <div className="mb-2 pl-3 pr-2 py-1.5 border-l-[3px] border-primary bg-muted/40 hover:bg-muted/70 rounded-r transition-colors text-left">
+                                <div className="text-xs font-semibold text-primary mb-0.5 text-left flex items-center gap-1.5">
                                   {getQuotedSenderDisplayName(message, selectedThreadParentMessage ? [selectedThreadParentMessage, ...sortedThreadMessages] : sortedThreadMessages, undefined, currentUserId, t("you"), t("contact"))}
                                 </div>
                                 <div className="text-xs md:text-sm text-foreground/80 line-clamp-2 text-left">

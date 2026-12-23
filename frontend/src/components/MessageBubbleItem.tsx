@@ -1,7 +1,7 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import type { KeyboardEvent, RefObject } from "react";
 import { cn, extractFirstUrl, timeToDate } from "@/lib/utils";
-import { getMessageDomId, getQuotedSenderDisplayName, getSenderDisplayName, isDifferentDay, normalizeSerializedQuotedReply } from "@/lib/messageUtils";
+import { getColorFromString, getMessageDomId, startsMessageGroup, getQuotedSenderDisplayName, getSenderDisplayName, isDifferentDay, normalizeSerializedQuotedReply } from "@/lib/messageUtils";
 import { mergePhotoGroupAttachments, mergePhotoGroupBody } from "@/lib/photoMessageGroups";
 
 import { CallMessage } from "./CallMessage";
@@ -132,6 +132,8 @@ export function MessageBubbleItem({
   const isUnread = conversationReadState[messageId] === false;
   const showUnreadDivider = messageId === firstUnreadMessageId && !isTypingInInput && !separatorDismissed;
 
+  const startsGroup = showUnreadDivider || startsMessageGroup(message, prevMessage);
+
   const isDeleted = Boolean(message.isDeleted);
   const isDeletedRevealed = isDeleted && revealedDeletedMessages.has(messageId);
   const showDeletedPlaceholder = isDeleted && !isDeletedRevealed;
@@ -163,11 +165,11 @@ export function MessageBubbleItem({
   );
   const previewUrl = (!isDeleted && displayedBody && !message.poll) ? extractFirstUrl(displayedBody) : null;
 
-  const baseBubbleColorClass = message.isFromMe ? "bg-blue-600 text-white" : "bg-muted text-foreground";
-  const deletedPlaceholderClass = message.isFromMe ? "bg-blue-950/80 text-blue-100" : "bg-muted/70 text-muted-foreground";
-  const deletedRevealedClass = message.isFromMe ? "bg-blue-600/80 text-white" : "bg-muted text-foreground";
+  const baseBubbleColorClass = message.isFromMe ? "bg-own-message text-own-message-foreground" : "bg-muted text-foreground";
+  const deletedPlaceholderClass = message.isFromMe ? "bg-own-message/60 text-own-message-foreground/80" : "bg-muted/70 text-muted-foreground";
+  const deletedRevealedClass = message.isFromMe ? "bg-own-message text-own-message-foreground" : "bg-muted text-foreground";
   const bubbleClass = cn(
-    "rounded-lg p-3 transition-colors border border-transparent text-left",
+    "message-bubble__body rounded-2xl px-3 py-2 transition-colors border border-transparent text-left",
     isDeleted ? (isDeletedRevealed ? deletedRevealedClass : deletedPlaceholderClass) : baseBubbleColorClass,
     isPending && "opacity-70",
     sendFailed && "border border-destructive bg-destructive/10 opacity-80",
@@ -202,13 +204,13 @@ export function MessageBubbleItem({
   }
 
   return (
-    <div className="flow-root space-y-2">
+    <div className={cn("message-bubble flow-root", startsGroup ? "pt-3" : "pt-0.5")}>
       {showDateSeparator && <MessageDateSeparator date={messageDate} />}
       {showUnreadDivider && <MessageUnreadDivider count={unreadMessageCount} />}
       <div
         data-message-id={messageId}
         className={cn(
-          "space-y-2 scroll-mt-28 group rounded-xl transition-colors",
+          "message-bubble__row scroll-mt-28 group rounded-xl transition-colors",
           isHighlighted && "mt-2 bg-amber-400/10 ring-2 ring-amber-400/70 p-2"
         )}
         onMouseEnter={() => handlers.setOpenActionsMessageId(messageId)}
@@ -216,19 +218,20 @@ export function MessageBubbleItem({
       >
         <div className={cn("flex items-start gap-3", message.isFromMe && "justify-end")}>
           {!message.isFromMe && (
-            <div className="flex flex-col items-center shrink-0">
-              <button onClick={() => handlers.onContactAvatarClick(message, displayName)} className="shrink-0">
-                <Avatar className="cursor-pointer hover:opacity-80 transition-opacity">
-                  <AvatarImage src={senderAvatarUrl} />
-                  <AvatarFallback>{displayName.substring(0, 2).toUpperCase()}</AvatarFallback>
-                </Avatar>
-              </button>
-              <span className="text-xs text-muted-foreground mt-1">{timeString}</span>
+            <div className="message-bubble__avatar w-8 shrink-0">
+              {startsGroup && (
+                <button onClick={() => handlers.onContactAvatarClick(message, displayName)} className="block">
+                  <Avatar className="h-8 w-8 cursor-pointer hover:opacity-80 transition-opacity">
+                    <AvatarImage src={senderAvatarUrl} />
+                    <AvatarFallback className="text-xs">{displayName.substring(0, 2).toUpperCase()}</AvatarFallback>
+                  </Avatar>
+                </button>
+              )}
             </div>
           )}
-          <div className="flex flex-col items-start gap-1 relative group/bubble">
+          <div className={cn("message-bubble__column relative flex min-w-0 max-w-[80%] flex-col gap-1 group/bubble", message.isFromMe ? "items-end" : "items-start")}>
             {!isDeleted && editingMessageId !== messageId && (!photoGroupMessages || photoGroupMessages.length === 1) && (
-              <div className={cn("opacity-0 group-hover/bubble:opacity-100 transition-opacity mb-1", message.isFromMe ? "self-end" : "self-start")}>
+              <div className={cn("message-bubble__actions absolute bottom-full z-20 -mb-1.5 opacity-0 pointer-events-none transition-opacity group-hover/bubble:opacity-100 group-hover/bubble:pointer-events-auto has-[:focus-visible]:opacity-100 has-[:focus-visible]:pointer-events-auto has-[[data-state=open]]:opacity-100 has-[[data-state=open]]:pointer-events-auto", message.isFromMe ? "right-0" : "left-0")}>
                 <MessageActions
                   aiMessage={message}
                   isFromMe={message.isFromMe}
@@ -249,8 +252,16 @@ export function MessageBubbleItem({
                 />
               </div>
             )}
-            <div className="flex items-start gap-2 relative w-full">
+            <div className="relative max-w-full">
               <div className={bubbleClass} aria-live="polite" aria-label={isUnread ? t("unread_message_label") : undefined} {...deletedInteractionHandlers}>
+                {startsGroup && isGroupConversation && !message.isFromMe && (
+                  <div className="message-bubble__sender mb-0.5 text-xs font-semibold" style={{ color: getColorFromString(displayName) }}>
+                    {displayName}
+                  </div>
+                )}
+                {/* Short messages keep their time on the same line; longer ones wrap it below. */}
+                <div className="message-bubble__layout flex flex-wrap items-end justify-end gap-x-3">
+                <div className={cn("message-bubble__content mr-auto min-w-0 max-w-full", editingMessageId === messageId && "basis-full")}>
                 {sendFailed && (
                   <div className="text-xs text-destructive mb-1 flex items-center gap-2">
                     <span>{t("send_failed") || "Envoi échoué"}</span>
@@ -290,8 +301,8 @@ export function MessageBubbleItem({
                         className={cn(
                           "mb-2 pl-3 pr-2 py-1.5 border-l-[3px] cursor-pointer rounded-r transition-colors text-left",
                           message.isFromMe
-                            ? "border-white/70 bg-black/10 hover:bg-black/20"
-                            : "border-purple-600 dark:border-purple-400 bg-muted/40 hover:bg-muted/70"
+                            ? "border-primary bg-own-message-foreground/5 hover:bg-own-message-foreground/10"
+                            : "border-primary bg-background/60 hover:bg-background"
                         )}
                         onClick={() => {
                           const quotedId = message.quotedMessageId || "";
@@ -304,11 +315,11 @@ export function MessageBubbleItem({
                       >
                         <div className={cn(
                           "text-xs font-semibold mb-0.5 text-left flex items-center gap-1.5",
-                          message.isFromMe ? "text-white/90" : "text-purple-700 dark:text-purple-400"
+                          "text-primary"
                         )}>
                           {getQuotedSenderDisplayName(message, mainMessages, participantNames, currentUserId, t("you"), t("contact"))}
                         </div>
-                        <div className={cn("text-xs md:text-sm line-clamp-2 text-left", message.isFromMe ? "text-white/80" : "text-foreground/80")}>
+                        <div className={cn("text-xs md:text-sm line-clamp-2 text-left", message.isFromMe ? "text-own-message-foreground/80" : "text-foreground/80")}>
                           <MessageText text={message.quotedBody} providerInstanceId={providerInstanceId} emojiSize={14} isFromMe={message.isFromMe} />
                         </div>
                       </div>
@@ -337,7 +348,7 @@ export function MessageBubbleItem({
                 {!displayedBody?.trim() && !message.attachments?.trim() && !message.poll && (
                   <p className="text-sm opacity-70 italic">{t("empty_message")}</p>
                 )}
-                <div className="flex flex-col mt-1">
+                {isDeleted && <div className="flex flex-col mt-1">
                   {showDeletedPlaceholder && (
                     <div className="text-xs italic text-muted-foreground/80 flex items-center gap-2 leading-none">
                       <span>{t("message_deleted")}</span>
@@ -347,30 +358,36 @@ export function MessageBubbleItem({
                   {isDeleted && isDeletedRevealed && (
                     <span className="text-[11px] font-semibold uppercase tracking-wide text-destructive/80">{t("deleted_message_badge")}</span>
                   )}
+                </div>}
                 </div>
-                {message.isEdited && editingMessageId !== messageId && (
-                  <span className="text-xs opacity-40 italic">({t("edited")})</span>
+                {editingMessageId !== messageId && (
+                  <div className="message-bubble__meta flex shrink-0 items-center gap-1 text-[11px] leading-4">
+                    {message.isEdited && <span className="italic opacity-70">{t("edited")}</span>}
+                    <time className="opacity-70" dateTime={timestamp.toISOString()}>{timeString}</time>
+                    <span className="message-bubble__status contents" onClick={(event) => event.stopPropagation()}>
+                      <MessageStatus message={message} isGroup={isGroupConversation} groupParticipants={groupParticipants} allMessages={mainMessages} participantNames={participantNames} layout="bubble" />
+                    </span>
+                  </div>
                 )}
+                </div>
               </div>
-            </div>
-            <div className={message.isFromMe ? "self-end" : "self-start"}>
-              <MessageStatus message={message} isGroup={isGroupConversation} groupParticipants={groupParticipants} allMessages={mainMessages} participantNames={participantNames} layout="bubble" />
             </div>
           </div>
           {message.isFromMe && (
-            <div className="flex flex-col items-center shrink-0">
-              <button onClick={() => handlers.onContactAvatarClick(message, t("you"))} className="shrink-0">
-                <Avatar className="cursor-pointer hover:opacity-80 transition-opacity">
-                  <AvatarImage src={message.senderAvatarUrl || ""} />
-                  <AvatarFallback>{t("me")}</AvatarFallback>
-                </Avatar>
-              </button>
-              <span className="text-xs text-muted-foreground mt-1">{timeString}</span>
+            <div className="message-bubble__avatar w-8 shrink-0">
+              {startsGroup && (
+                <button onClick={() => handlers.onContactAvatarClick(message, t("you"))} className="block">
+                  <Avatar className="h-8 w-8 cursor-pointer hover:opacity-80 transition-opacity">
+                    <AvatarImage src={message.senderAvatarUrl || ""} />
+                    <AvatarFallback className="text-xs">{t("me")}</AvatarFallback>
+                  </Avatar>
+                </button>
+              )}
             </div>
           )}
         </div>
         {(hasThread || (message.reactions && message.reactions.length > 0)) && (
-          <div className={cn("flex items-stretch flex-wrap gap-1 mt-1", message.isFromMe ? "ml-auto" : "ml-15")}>
+          <div className={cn("flex items-stretch flex-wrap gap-1 mt-1", message.isFromMe ? "mr-11 justify-end" : "ml-11")}>
             {hasThread && (
               <MessageThreadPreview
                 threadMessages={threadMessages}

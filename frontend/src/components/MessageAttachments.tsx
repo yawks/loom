@@ -1414,7 +1414,7 @@ export function MessageAttachments({
               ) : isAudio ? (
                 <div
                   className={`flex flex-col gap-2 p-3 rounded-lg border ${isFromMe && layout === "bubble"
-                    ? "bg-blue-600 text-white border-blue-700"
+                    ? "bg-own-message-foreground/5 text-own-message-foreground border-own-message-foreground/15"
                     : "bg-muted text-foreground border-border"
                     } max-w-xs`}
                 >
@@ -1448,7 +1448,7 @@ export function MessageAttachments({
               ) : isPdf || getOfficeFormat(attachment.fileName, attachment.mimeType) || hasTextPreview ? (
                 <div
                   className={`flex items-center gap-3 p-3 rounded-lg border ${isFromMe && layout === "bubble"
-                    ? "bg-blue-600 text-white border-blue-700"
+                    ? "bg-own-message-foreground/5 text-own-message-foreground border-own-message-foreground/15"
                     : "bg-muted text-foreground border-border"
                     } max-w-xs cursor-pointer hover:opacity-90 transition-opacity`}
                   onClick={() => {
@@ -1497,7 +1497,7 @@ export function MessageAttachments({
               ) : (
                 <div
                   className={`flex items-center gap-3 p-3 rounded-lg border ${isFromMe && layout === "bubble"
-                    ? "bg-blue-600 text-white border-blue-700"
+                    ? "bg-own-message-foreground/5 text-own-message-foreground border-own-message-foreground/15"
                     : "bg-muted text-foreground border-border"
                     } max-w-xs cursor-pointer hover:opacity-90 transition-opacity`}
                   onClick={() => handleDownload(attachment)}

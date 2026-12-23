@@ -50,7 +50,7 @@ export function PollMessage({ poll, conversationId, messageId, canVote, isFromMe
           {poll.question}
           {submitting && <LoaderCircle className="size-4 animate-spin" role="status" aria-label={t("poll_sending_vote")} />}
         </div>
-        <div className={cn("text-xs mt-0.5", isFromMe ? "text-white/70" : "text-muted-foreground")}>
+        <div className={cn("text-xs mt-0.5", isFromMe ? "text-own-message-foreground/70" : "text-muted-foreground")}>
           {poll.maxSelections === 1 ? t("poll_select_one") : t("poll_select_multiple", { count: poll.maxSelections })}
         </div>
       </div>
@@ -69,20 +69,20 @@ export function PollMessage({ poll, conversationId, messageId, canVote, isFromMe
                 onClick={() => select(option.id)}
                 className={cn(
                   "relative isolate w-full overflow-hidden rounded-md border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                  isFromMe ? "border-white/30 hover:bg-white/10" : "border-border hover:bg-background/60",
-                  option.selected && (isFromMe ? "border-white/80" : "border-primary"),
+                  isFromMe ? "border-own-message-foreground/30 hover:bg-own-message-foreground/10" : "border-border hover:bg-background/60",
+                  option.selected && (isFromMe ? "border-own-message-foreground/80" : "border-primary"),
                   (!canVote || poll.closed) && "cursor-default",
                   submitting && "cursor-wait"
                 )}
               >
-                <span className={cn("absolute inset-y-0 left-0 -z-10", isFromMe ? "bg-white/15" : "bg-primary/15")} style={{ width: `${percentage}%` }} />
+                <span className={cn("absolute inset-y-0 left-0 -z-10", isFromMe ? "bg-own-message-foreground/15" : "bg-primary/15")} style={{ width: `${percentage}%` }} />
                 <span className="flex items-center gap-2">
                   <span aria-hidden="true" className={cn(
                     "flex size-5 shrink-0 items-center justify-center border-2",
                     poll.maxSelections === 1 ? "rounded-full" : "rounded",
                     option.selected
-                      ? (isFromMe ? "border-white bg-white text-blue-600" : "border-primary bg-primary text-primary-foreground")
-                      : (isFromMe ? "border-white/80 bg-black/10" : "border-slate-500 bg-background dark:border-slate-400")
+                      ? (isFromMe ? "border-own-message-foreground bg-own-message-foreground text-own-message" : "border-primary bg-primary text-primary-foreground")
+                      : (isFromMe ? "border-own-message-foreground/80 bg-transparent" : "border-slate-500 bg-background dark:border-slate-400")
                   )}>
                     {option.selected && <Check className="size-3.5" strokeWidth={3} />}
                   </span>

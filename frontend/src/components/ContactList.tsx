@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Emoji } from "./Emoji";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 import { MessageText } from "./MessageText";
+import { ProtocolIcon } from "./ProtocolIcon";
 import { NewConversationModal } from "./NewConversationModal";
 import { CommunicationStatsDialog } from "./CommunicationStatsDialog";
 import { HighlightedMessagesInbox } from "./HighlightedMessagesInbox";
@@ -22,7 +23,7 @@ import { useTranslation } from "react-i18next";
 import { useTypingStore } from "@/lib/typingStore";
 import { TypingIndicator } from "./TypingIndicator";
 import { addUnreadCount, countUnreadMessages, emptyUnreadBadgeCounts, formatUnreadCount } from "@/lib/unreadBadgeCounts";
-import { getFirstAttachmentFileName } from "@/lib/messageUtils";
+import { formatConversationTimestamp, getFirstAttachmentFileName } from "@/lib/messageUtils";
 import { Virtuoso } from "react-virtuoso";
 import { ToastContainer, useToast } from "@/components/ui/toast";
 import { useTrackReactionActivities } from "@/hooks/useReactionActivities";
@@ -30,7 +31,7 @@ import { fetchMetaContacts } from "@/lib/metaContacts";
 
 export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
   useTrackReactionActivities();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const { toasts, showToast, closeToast } = useToast();
   const selectedContact = useAppStore((state) => state.selectedContact);
@@ -475,7 +476,7 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
       <ToastContainer toasts={toasts} onClose={closeToast} />
       <div className="contact-list__header px-3 pt-3 pb-2 border-b border-sidebar-border space-y-2">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-sidebar-foreground">{t("conversations")}</h2>
+          <h2 className="contact-list__title text-base font-semibold text-sidebar-foreground">{t("conversations")}</h2>
           <div className="contact-list__header-actions flex items-center gap-1">
             <Button
               variant="ghost"
@@ -507,12 +508,12 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
           </div>
         </div>
         {/* Sort tabs — icon only */}
-        <div className="contact-list__sort-tabs flex gap-1">
+        <div className="contact-list__sort-tabs flex gap-0.5 rounded-lg bg-muted p-0.5">
           <button
             className={cn(
-              "contact-list__sort-tab flex-1 h-7 flex items-center justify-center rounded-md text-xs transition-colors",
+              "contact-list__sort-tab flex-1 h-6 flex items-center justify-center rounded-md text-xs transition-colors",
               sortBy === "alphabetical"
-                ? "bg-sidebar-active text-sidebar-active-foreground"
+                ? "bg-background text-primary shadow-sm"
                 : "text-sidebar-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-foreground"
             )}
             onClick={() => setSortBy("alphabetical")}
@@ -522,9 +523,9 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
           </button>
           <button
             className={cn(
-              "contact-list__sort-tab flex-1 h-7 flex items-center justify-center rounded-md text-xs transition-colors",
+              "contact-list__sort-tab flex-1 h-6 flex items-center justify-center rounded-md text-xs transition-colors",
               sortBy === "last_message"
-                ? "bg-sidebar-active text-sidebar-active-foreground"
+                ? "bg-background text-primary shadow-sm"
                 : "text-sidebar-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-foreground"
             )}
             onClick={() => setSortBy("last_message")}
@@ -534,9 +535,9 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
           </button>
           <button
             className={cn(
-              "contact-list__sort-tab flex-1 h-7 flex items-center justify-center rounded-md text-xs transition-colors relative",
+              "contact-list__sort-tab flex-1 h-6 flex items-center justify-center rounded-md text-xs transition-colors relative",
               sortBy === "unread"
-                ? "bg-sidebar-active text-sidebar-active-foreground"
+                ? "bg-background text-primary shadow-sm"
                 : "text-sidebar-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-foreground"
             )}
             onClick={() => setSortBy("unread")}
@@ -546,7 +547,7 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
             <span className="absolute -right-1 -top-1 flex flex-col items-end gap-0.5 pointer-events-none">
               {unreadBadgeCounts.tracked > 0 && (
                 <span
-                  className="h-3.5 min-w-3.5 rounded-full bg-blue-600 px-0.5 text-center text-[9px] font-bold leading-3.5 text-white dark:bg-blue-500"
+                  className="h-3.5 min-w-3.5 rounded-full bg-primary px-0.5 text-center text-[9px] font-bold leading-3.5 text-primary-foreground"
                   aria-label={t("tracked_unread_badge_aria", { count: unreadBadgeCounts.tracked })}
                 >
                   {formatUnreadCount(unreadBadgeCounts.tracked)}
@@ -564,9 +565,9 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
           </button>
           <button
             className={cn(
-              "contact-list__sort-tab relative flex-1 h-7 flex items-center justify-center rounded-md text-xs transition-colors",
+              "contact-list__sort-tab relative flex-1 h-6 flex items-center justify-center rounded-md text-xs transition-colors",
               sortBy === "highlighted"
-                ? "bg-sidebar-active text-sidebar-active-foreground"
+                ? "bg-background text-primary shadow-sm"
                 : "text-sidebar-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-foreground"
             )}
             onClick={() => setSortBy("highlighted")}
@@ -672,6 +673,19 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
               syncStatus === "syncing" && messageCount === 0 && unreadCount === 0;
 
             const isGroup = activeAccount?.isGroup;
+            const lastMessage = lastMessages[conversationId];
+            const latestReaction = reactionActivities[conversationId]?.latest;
+            const isReactionLatest = Boolean(latestReaction && (
+              !lastMessage || timeToDate(latestReaction.timestamp) >= timeToDate(lastMessage.timestamp)
+            ));
+            const lastActivity = isReactionLatest ? latestReaction?.timestamp : lastMessage?.timestamp;
+            const lastActivityLabel = lastActivity
+              ? formatConversationTimestamp(timeToDate(lastActivity), i18n.language, t)
+              : "";
+            const activeProvider = configuredProviders.find(
+              (provider) => (provider.instanceId || provider.id) === activeAccount?.providerInstanceId
+            );
+            const protocolId = activeProvider?.id ?? activeAccount?.protocol;
             const selectedContactForAccount =
               activeAccount && contact.linkedAccounts[0] !== activeAccount
                 ? {
@@ -701,7 +715,7 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
               <div
                 style={{ containIntrinsicSize: "0 56px" }}
                 className={cn(
-                  "contact-list__item flex items-center space-x-3 px-2 py-2 rounded-lg cursor-pointer transition-colors",
+                  "contact-list__item mx-1.5 flex items-center space-x-3 px-2 py-2 rounded-lg cursor-pointer transition-colors",
                   isSelected
                     ? "bg-sidebar-active text-sidebar-active-foreground"
                     : "text-sidebar-foreground hover:bg-sidebar-hover",
@@ -756,7 +770,7 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
                   }
                 }}
               >
-                <div className="relative">
+                <div className="contact-list__item-avatar relative">
                   <Avatar>
                     <AvatarImage src={contact.avatarUrl} alt={contact.displayName} />
                     <AvatarFallback>
@@ -861,32 +875,22 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
                           <Phone className="h-3 w-3 text-white" />
                         </div>
                       )}
-                      {unreadCount > 0 && (
-                        <span
-                          className={cn(
-                            "contact-list__unread-badge inline-flex min-w-[1.5rem] justify-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
-                            isBadgeTracked
-                              ? "bg-blue-600 text-white dark:bg-blue-500"
-                              : "bg-muted-foreground/35 text-foreground"
-                          )}
-                          aria-label={t(
-                            isBadgeTracked ? "tracked_unread_badge_aria" : "untracked_unread_badge_aria",
-                            { count: unreadCount }
-                          )}
-                        >
-                          {displayUnreadCount}
+                      {lastActivityLabel && (
+                        <span className="contact-list__item-time text-[11px] text-sidebar-muted-foreground">
+                          {lastActivityLabel}
                         </span>
                       )}
                     </div>
                   </div>
+                  <div className="contact-list__item-summary flex min-h-5 items-center gap-2">
+                  <div className="contact-list__item-preview-wrap min-w-0 flex-1">
                   {/* Last message preview */}
                   {(() => {
                     if (isTyping) {
                       return <TypingIndicator conversationId={typingConversationId} variant="list" />;
                     }
-                    const lastMessage = lastMessages[conversationId];
-                    const reaction = reactionActivities[conversationId]?.latest;
-                    if (reaction && (!lastMessage || timeToDate(reaction.timestamp) >= timeToDate(lastMessage.timestamp))) {
+                    const reaction = latestReaction;
+                    if (reaction && isReactionLatest) {
                       const actor = reaction.userName?.trim() || (!isGroup ? contact.displayName : reaction.userId || t("contact"));
                       return (
                         <div className={cn(
@@ -929,6 +933,33 @@ export function ContactList({ onOpenSearch }: { onOpenSearch: () => void }) {
                     }
                     return null;
                   })()}
+                  </div>
+                  {unreadCount > 0 && (
+                    <span
+                      className={cn(
+                        "contact-list__unread-badge inline-flex shrink-0 min-w-[1.5rem] justify-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
+                        isBadgeTracked
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-muted-foreground/35 text-foreground"
+                      )}
+                      aria-label={t(
+                        isBadgeTracked ? "tracked_unread_badge_aria" : "untracked_unread_badge_aria",
+                        { count: unreadCount }
+                      )}
+                    >
+                      {displayUnreadCount}
+                    </span>
+                  )}
+                  {/* Last on the row so it stays aligned under the time, with or without a badge. */}
+                  {protocolId && (
+                    <span
+                      className="contact-list__item-provider shrink-0 opacity-50 transition-opacity [.contact-list__item:hover_&]:opacity-100"
+                      title={activeProvider?.instanceName || activeProvider?.name}
+                    >
+                      <ProtocolIcon protocol={protocolId} size={13} />
+                    </span>
+                  )}
+                  </div>
                 </div>
               </div>
             );

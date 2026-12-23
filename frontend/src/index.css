@@ -14,15 +14,15 @@
 /* New reactions retain a halo until they have been visible in the focused
    window for a few seconds. Reduced motion keeps the same static outline. */
 .message-reaction--new {
-  outline: 2px solid var(--color-blue-500);
+  outline: 2px solid var(--color-primary);
   outline-offset: 2px;
-  box-shadow: 0 0 8px 3px color-mix(in srgb, var(--color-blue-500) 35%, transparent);
+  box-shadow: 0 0 8px 3px color-mix(in srgb, var(--color-primary) 35%, transparent);
   animation: reaction-halo 1.6s ease-in-out infinite;
 }
 
 @keyframes reaction-halo {
   50% {
-    box-shadow: 0 0 12px 5px color-mix(in srgb, var(--color-blue-500) 55%, transparent);
+    box-shadow: 0 0 12px 5px color-mix(in srgb, var(--color-primary) 55%, transparent);
   }
 }
 
@@ -69,88 +69,98 @@
 @layer base {
   :root {
     --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    --foreground: 222 33% 14%;
 
     /* Sidebar rail (leftmost column) */
-    --sidebar-rail: 214 17% 94%;
-    --sidebar-rail-foreground: 215 20% 40%;
+    --sidebar-rail: 225 20% 95%;
+    --sidebar-rail-foreground: 220 14% 38%;
     /* Sidebar nav (conversation list) */
-    --sidebar: 210 20% 97%;
-    --sidebar-right: 210 20% 95%;
-    --sidebar-foreground: 215 25% 25%;
-    --sidebar-muted-foreground: 215 16% 47%;
-    --sidebar-active: 213 20% 89%;
-    --sidebar-active-foreground: 215 28% 16%;
-    --sidebar-hover: 214 17% 92%;
-    --sidebar-border: 214 17% 88%;
+    --sidebar: 0 0% 100%;
+    --sidebar-right: 0 0% 100%;
+    --sidebar-foreground: 222 28% 18%;
+    --sidebar-muted-foreground: 219 11% 43%;
+    --sidebar-active: 245 80% 96%;
+    --sidebar-active-foreground: 246 45% 28%;
+    --sidebar-hover: 225 20% 96%;
+    --sidebar-border: 220 17% 91%;
 
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 222 33% 14%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
+    --popover-foreground: 222 33% 14%;
 
-    --primary: 222.2 47.4% 11.2%;
-    --primary-foreground: 210 40% 98%;
+    --primary: 246 62% 57%;
+    --primary-foreground: 0 0% 100%;
 
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
+    /* The user's own messages: soft tint and the text placed on it. */
+    --own-message: 246 80% 94%;
+    --own-message-foreground: 246 40% 22%;
+    /* Lightness of generated sender-name colours, readable on the background. */
+    --sender-lightness: 0.5;
 
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    --secondary: 220 20% 96%;
+    --secondary-foreground: 222 33% 14%;
 
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
+    --muted: 220 20% 96%;
+    --muted-foreground: 219 11% 43%;
+
+    --accent: 220 20% 96%;
+    --accent-foreground: 222 33% 14%;
 
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 210 40% 98%;
 
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 222.2 84% 4.9%;
+    --border: 220 17% 91%;
+    --input: 220 17% 88%;
+    --ring: 246 62% 57%;
 
-    --radius: 0.5rem;
+    --radius: 0.625rem;
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
+    --background: 223 16% 13%;
+    --foreground: 223 23% 94%;
 
-    --sidebar-rail: 222 47% 7%;
-    --sidebar-rail-foreground: 215 20% 60%;
-    --sidebar: 217 30% 13%;
-    --sidebar-right: 217 30% 9%;
-    --sidebar-foreground: 213 31% 91%;
-    --sidebar-muted-foreground: 215 16% 55%;
-    --sidebar-active: 215 25% 21%;
-    --sidebar-active-foreground: 210 40% 98%;
-    --sidebar-hover: 215 25% 17%;
-    --sidebar-border: 217 30% 19%;
+    --sidebar-rail: 225 17% 9%;
+    --sidebar-rail-foreground: 220 14% 66%;
+    --sidebar: 223 16% 13%;
+    --sidebar-right: 223 16% 13%;
+    --sidebar-foreground: 223 23% 94%;
+    --sidebar-muted-foreground: 220 14% 68%;
+    --sidebar-active: 246 30% 26%;
+    --sidebar-active-foreground: 246 60% 95%;
+    --sidebar-hover: 223 15% 18%;
+    --sidebar-border: 223 14% 21%;
 
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
+    --card: 223 16% 13%;
+    --card-foreground: 223 23% 94%;
 
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
+    --popover: 223 15% 16%;
+    --popover-foreground: 223 23% 94%;
 
-    --primary: 210 40% 98%;
-    --primary-foreground: 222.2 47.4% 11.2%;
+    --primary: 246 90% 81%;
+    --primary-foreground: 250 40% 13%;
 
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
+    --own-message: 246 28% 31%;
+    --own-message-foreground: 246 60% 96%;
+    --sender-lightness: 0.78;
 
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
+    --secondary: 222 15% 20%;
+    --secondary-foreground: 223 23% 94%;
 
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
+    --muted: 222 15% 20%;
+    --muted-foreground: 220 14% 68%;
+
+    --accent: 222 15% 22%;
+    --accent-foreground: 223 23% 94%;
 
     --destructive: 0 62.8% 30.6%;
     --destructive-foreground: 210 40% 98%;
 
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 212.7 26.8% 83.9%;
+    --border: 223 14% 21%;
+    --input: 223 14% 26%;
+    --ring: 246 90% 81%;
   }
 }
 
@@ -173,6 +183,8 @@
   --color-popover-foreground: hsl(var(--popover-foreground));
   --color-primary: hsl(var(--primary));
   --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-own-message: hsl(var(--own-message));
+  --color-own-message-foreground: hsl(var(--own-message-foreground));
   --color-secondary: hsl(var(--secondary));
   --color-secondary-foreground: hsl(var(--secondary-foreground));
   --color-muted: hsl(var(--muted));

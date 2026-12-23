@@ -142,7 +142,7 @@ function buildComponents(isFromMe: boolean, preview: boolean, isInline: boolean,
             className={cn(
               "inline-flex cursor-pointer whitespace-nowrap rounded-md border px-1.5 py-0.5 font-medium leading-none transition-colors",
               isFromMe
-                ? "border-white/35 bg-white/15 text-inherit hover:bg-white/25"
+                ? "border-own-message-foreground/25 bg-own-message-foreground/10 text-inherit hover:bg-own-message-foreground/15"
                 : "border-primary/25 bg-primary/10 text-primary hover:bg-primary/20"
             )}
           >
@@ -207,7 +207,7 @@ function buildComponents(isFromMe: boolean, preview: boolean, isInline: boolean,
       if (isBlock) return <code className={className} {...props}>{children}</code>;
       return (
         <code
-          className={cn("px-1 py-0.5 rounded text-sm font-mono", isFromMe ? "bg-white/20" : "bg-muted")}
+          className={cn("px-1 py-0.5 rounded text-sm font-mono", isFromMe ? "bg-own-message-foreground/10" : "bg-muted")}
           {...props}
         >
           {children}

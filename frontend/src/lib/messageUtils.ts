@@ -141,6 +141,40 @@ export const isDifferentDay = (date1: Date, date2: Date | null): boolean => {
   );
 };
 
+/** Compact label for conversation rows: time today, then yesterday, weekday, or date. */
+export const formatConversationTimestamp = (
+  date: Date,
+  locale: string,
+  t: (key: string) => string,
+  now: Date = new Date(),
+): string => {
+  if (Number.isNaN(date.getTime()) || date.getTime() <= 0) return "";
+  const dayStart = (value: Date) => Date.UTC(value.getFullYear(), value.getMonth(), value.getDate());
+  const daysAgo = (dayStart(now) - dayStart(date)) / 86_400_000;
+
+  if (daysAgo === 0) {
+    return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
+  }
+  if (daysAgo === 1) return t("yesterday");
+  if (daysAgo > 1 && daysAgo < 7) return new Intl.DateTimeFormat(locale, { weekday: "short" }).format(date);
+  return new Intl.DateTimeFormat(locale, {
+    day: "2-digit",
+    month: "2-digit",
+    ...(date.getFullYear() !== now.getFullYear() && { year: "2-digit" }),
+  }).format(date);
+};
+
+const MESSAGE_GROUP_WINDOW_MS = 5 * 60 * 1000;
+
+/** Whether a message opens a new visual group instead of continuing the previous one. */
+export const startsMessageGroup = (message: models.Message, previous: models.Message | null): boolean => {
+  if (!previous || previous.callType) return true;
+  if (previous.senderId !== message.senderId || previous.isFromMe !== message.isFromMe) return true;
+  const date = timeToDate(message.timestamp);
+  const previousDate = timeToDate(previous.timestamp);
+  return isDifferentDay(date, previousDate) || date.getTime() - previousDate.getTime() >= MESSAGE_GROUP_WINDOW_MS;
+};
+
 export const formatDateSeparator = (date: Date, t: (key: string) => string): string => {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -165,13 +199,14 @@ export const formatDateSeparator = (date: Date, t: (key: string) => string): str
 
 export function getColorFromString(str: string | undefined | null): string {
   const safe = (str ?? "").toString();
-  if (safe.length === 0) return "hsl(0, 0%, 50%)";
+  if (safe.length === 0) return "hsl(var(--muted-foreground))";
   let hash = 0;
   for (let i = 0; i < safe.length; i++) {
     hash = safe.charCodeAt(i) + ((hash << 2) - hash);
   }
   const hue = Math.abs(hash) % 360;
-  return `hsl(${hue}, 70%, 50%)`;
+  // OKLCH keeps every hue equally legible; the theme supplies the lightness.
+  return `oklch(var(--sender-lightness) 0.13 ${hue})`;
 }
 
 export function getSenderDisplayName(
