@@ -8,6 +8,77 @@ const message = (id: string, threadId = "", isFromMe = false) => ({
   timestamp: "2026-10-13T10:00:00Z",
 }) as unknown as models.Message;
 
+for (const callType of ["call_ended", "scheduled_start", "missed_voice", "transcription_start"]) {
+  test(`recovered ${callType} stays read despite a remote unread cursor`, () => {
+    const store = useMessageReadStore.getState();
+    useMessageReadStore.setState({ readByConversation: {} });
+    const call = { ...message("old-call"), callType } as models.Message;
+    store.registerBatchMessages([call, message("new-message")], false, false, true);
+    const state = useMessageReadStore.getState().readByConversation.conversation;
+    assert.equal(state["old-call"], true);
+    assert.equal(state["new-message"], false);
+  });
+}
+
+for (const path of ["live", "batch", "sync"] as const) {
+  test(`${path} repairs persisted unread calls without reading real messages`, () => {
+    const store = useMessageReadStore.getState();
+    // Simulate read state restored after restarting an older version.
+    useMessageReadStore.setState({ readByConversation: {
+      conversation: { "old-call": false, "new-message": false },
+    } });
+    const call = { ...message("old-call"), callType: "call_ended" } as models.Message;
+    for (let delivery = 0; delivery < 2; delivery++) {
+      if (path === "live") store.registerIncomingMessage(call);
+      else if (path === "batch") store.registerBatchMessages([call, message("new-message")], false, false, true);
+      else store.syncConversation("conversation", [call, message("new-message")]);
+      const state = useMessageReadStore.getState().readByConversation.conversation;
+      assert.equal(state["old-call"], true);
+      assert.equal(state["new-message"], false);
+    }
+  });
+}
+
+test("remote unread batches cannot make own messages unread", () => {
+  const store = useMessageReadStore.getState();
+  useMessageReadStore.setState({ readByConversation: {} });
+  store.registerBatchMessages([message("own", "", true), message("incoming")], false, false, true);
+  const state = useMessageReadStore.getState().readByConversation.conversation;
+  assert.equal(state.own, true);
+  assert.equal(state.incoming, false);
+});
+
+for (const threadId of ["", "thread-a"]) {
+  test(`refreshing main history preserves read ${threadId ? "replies" : "messages"} across catch-up batches`, () => {
+    const store = useMessageReadStore.getState();
+    useMessageReadStore.setState({ readByConversation: {} });
+    const consumed = message("already-read", threadId);
+    const unreadReply = message("unread-reply", "thread-b");
+    const main = message("main");
+    store.registerIncomingMessage(consumed);
+    store.markAsReadSilently("conversation", "already-read");
+    store.registerIncomingMessage(unreadReply);
+    store.registerIncomingMessage(main);
+
+    // Main history is paginated and excludes replies. An absent read message
+    // must not lose its tombstone when the channel is reopened after startup.
+    store.syncConversation("conversation", [main]);
+    store.cleanupObsoleteMessages("conversation", new Set(["main"]));
+    assert.equal(useMessageReadStore.getState().readByConversation.conversation["already-read"], true);
+    if (threadId) {
+      assert.equal(useMessageReadStore.getState().readByConversation.conversation["_thread:already-read"], true);
+    }
+
+    // Catch-up may repeat a reply even though the channel cursor cannot tell
+    // whether that particular thread was read.
+    store.registerBatchMessages([consumed, unreadReply], false, false, true);
+    const state = useMessageReadStore.getState().readByConversation.conversation;
+    assert.equal(state["already-read"], true);
+    assert.equal(state["unread-reply"], false);
+    assert.equal(state.main, false);
+  });
+}
+
 for (const batched of [false, true]) {
   for (const threadId of ["", "thread-b"]) {
     test(`${batched ? "batch" : "live"} sending in ${threadId || "main"} preserves other unread threads`, () => {

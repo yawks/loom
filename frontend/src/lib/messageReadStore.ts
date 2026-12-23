@@ -330,8 +330,10 @@ export const useMessageReadStore = create<MessageReadStore>((set) => {
         }
       });
 
-      // Start with existing state, but only keep messages that still exist
-      const nextState: ConversationReadState = {};
+      // Main history is only a page, not the complete conversation. Keep read
+      // tombstones too: replies are absent here even after they have been read.
+      // Otherwise a later catch-up batch can resurrect them as unread.
+      let nextState: ConversationReadState = {};
       let hasChanged = false;
       let removedCount = 0;
 
@@ -343,12 +345,12 @@ export const useMessageReadStore = create<MessageReadStore>((set) => {
           const markedUnreadThreadReply = !messageId.startsWith("_") &&
             existingState[messageId] === false &&
             existingState[threadMarker(messageId)] === true;
-          const unreadThreadMarker = messageId.startsWith("_thread:") &&
-            existingState[messageId.slice("_thread:".length)] === false;
+          const retainedThreadMarker = messageId.startsWith("_thread:") &&
+            existingState[messageId.slice("_thread:".length)] !== undefined;
           if (
             messageId === "_lastReadTS" ||
-            unreadThreadMarker ||
-            (!messageId.startsWith("_") && (existingMessageIds.has(messageId) || markedUnreadThreadReply))
+            retainedThreadMarker ||
+            (!messageId.startsWith("_") && (existingState[messageId] === true || existingMessageIds.has(messageId) || markedUnreadThreadReply))
           ) {
             nextState[messageId] = existingState[messageId];
           } else {
@@ -372,14 +374,15 @@ export const useMessageReadStore = create<MessageReadStore>((set) => {
           hasChanged = true;
         }
 
-        if ((message.isFromMe || message.isDeleted) && nextState[messageId] === false) {
-          // Deleted messages and confirmed own echoes cannot be unread targets.
+        const isCallMessage = !!message.callType?.trim();
+        if ((isCallMessage || message.isFromMe || message.isDeleted) && nextState[messageId] === false) {
+          // Calls have a separate badge; deleted messages and own echoes also
+          // cannot be unread message targets, including in persisted state.
           nextState[messageId] = true;
           hasChanged = true;
         }
 
         if (nextState[messageId] === undefined) {
-          const isCallMessage = message.callType && message.callType.trim() !== "";
           if (isCallMessage || message.isFromMe) {
             nextState[messageId] = true;
           } else {
@@ -415,6 +418,7 @@ export const useMessageReadStore = create<MessageReadStore>((set) => {
         return state;
       }
 
+      nextState = boundConversationReadState(nextState);
       const updatedMap = {
         ...state.readByConversation,
         [conversationId]: nextState,
@@ -690,7 +694,8 @@ export const useMessageReadStore = create<MessageReadStore>((set) => {
       const marker = threadMarker(messageId);
       const needsThreadMarker =
         isThreadReply(message) && existingState[marker] !== true;
-      const repairsUnreadMessage = (message.isFromMe || message.isDeleted) && existingState[messageId] === false;
+      const isCallMessage = !!message.callType?.trim();
+      const repairsUnreadMessage = (isCallMessage || message.isFromMe || message.isDeleted) && existingState[messageId] === false;
 
       if (existingState[messageId] !== undefined && !needsThreadMarker && !repairsUnreadMessage) {
         return state;
@@ -700,10 +705,8 @@ export const useMessageReadStore = create<MessageReadStore>((set) => {
 
       // Call messages are always marked as read (they don't count as unread messages)
       // They have their own badge indicator. Messages sent by the current user are always marked as read.
-      const isCallMessage = message.callType && message.callType.trim() !== "";
-
-      if (message.isDeleted || (message.isFromMe && isRead === false)) {
-        // A deletion also consumes an unread reply hidden from the timeline.
+      if (isCallMessage || message.isDeleted || (message.isFromMe && isRead === false)) {
+        // Also repair calls previously classified as unread during history sync.
         isRead = true;
       } else if (isRead !== undefined) {
         // Preserve the existing read state when this pass only adds legacy
@@ -767,28 +770,23 @@ export const useMessageReadStore = create<MessageReadStore>((set) => {
         // provider read-through signal may overwrite an existing unread state.
         const repairsUnreadState =
           forceRead && existingState[messageId] === false;
-        const repairsUnreadMessage = (message.isFromMe || message.isDeleted) && existingState[messageId] === false;
+        const isCallMessage = !!message.callType?.trim();
+        const repairsUnreadMessage = (isCallMessage || message.isFromMe || message.isDeleted) && existingState[messageId] === false;
         if (existingState[messageId] !== undefined && !needsThreadMarker && !repairsUnreadState && !repairsUnreadMessage) continue;
 
         const lastReadTS = (existingState as any)["_lastReadTS"] as string | undefined;
         let isRead = existingState[messageId];
-        const isCallMessage = message.callType && message.callType.trim() !== "";
-        if (message.isDeleted || repairsUnreadState) {
-          // An action by the current user proves this history prefix was seen
-          // on another linked client. This updates local state only.
+        if (isCallMessage || message.isFromMe || message.isDeleted || repairsUnreadState) {
+          // Calls use a separate badge, and own/deleted messages cannot be
+          // unread. These invariants take priority over a remote unread cursor
+          // and repair state persisted by older versions. Local state only.
           isRead = true;
         } else if (forceUnread) {
           // Only an authoritative provider-side unread marker may turn a
           // recovered message into a new local unread item.
           isRead = false;
-        } else if (message.isFromMe && isRead === false) {
-          // Batch enrichment can be the first payload that reliably identifies
-          // a provider echo as ours.
-          isRead = true;
         } else if (isRead !== undefined) {
           // Keep the existing value when only adding the thread marker.
-        } else if (isCallMessage || message.isFromMe) {
-          isRead = true;
         } else if (lastReadTS) {
           const lastReadTimestamp = parseFloat(lastReadTS);
           const messageDate = timeToDate(message.timestamp);
@@ -906,15 +904,15 @@ export const useMessageReadStore = create<MessageReadStore>((set) => {
         const isValidThreadMarker =
           messageId.startsWith("_thread:") &&
           validMessageIds.has(messageId.slice("_thread:".length));
-        const unreadThreadMarker = messageId.startsWith("_thread:") &&
-          existingState[messageId.slice("_thread:".length)] === false;
+        const retainedThreadMarker = messageId.startsWith("_thread:") &&
+          existingState[messageId.slice("_thread:".length)] !== undefined;
         const markedUnreadThreadReply = !messageId.startsWith("_") &&
           existingState[messageId] === false &&
           existingState[threadMarker(messageId)] === true;
         if (
           messageId === "_lastReadTS" ||
           isValidThreadMarker ||
-          unreadThreadMarker ||
+          retainedThreadMarker ||
           (!messageId.startsWith("_") && existingState[messageId] === true) ||
           (!messageId.startsWith("_") && (validMessageIds.has(messageId) || markedUnreadThreadReply))
         ) {
