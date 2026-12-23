@@ -4,6 +4,7 @@ package googlemessages
 import (
 	"Loom/pkg/core"
 	"Loom/pkg/db"
+	"Loom/pkg/logging"
 	"Loom/pkg/models"
 	"Loom/pkg/providers/messageformat"
 	"context"
@@ -13,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -48,6 +50,8 @@ type Provider struct {
 	auth               *libgm.AuthData
 	authSnapshot       []byte
 	authFailure        string
+	pollingAuthRetries int
+	logger             *logging.ProviderLogger
 	pairing            *libgm.PairingSession
 	eventChan          chan core.ProviderEvent
 	instance           string
@@ -78,11 +82,17 @@ func (p *Provider) Init(config core.ProviderConfig) error {
 	if p.instance == "" {
 		p.instance = providerID + "-1"
 	}
+	var loggerErr error
+	p.logger, loggerErr = logging.GetLogger(providerID, p.instance)
+	if loggerErr != nil {
+		log.Printf("[%s] Session diagnostics unavailable: %v", providerID, loggerErr)
+	}
 	p.auth = libgm.NewAuthData()
 	if err := p.loadAuthLocked(); err != nil {
 		return err
 	}
 	p.newClientLocked()
+	p.traceSessionLocked("loaded", "")
 	return p.repairParticipantIDs()
 }
 
@@ -134,6 +144,15 @@ func (p *Provider) IsAuthenticated() bool {
 func (p *Provider) Connect() error {
 	p.connectionMu.Lock()
 	defer p.connectionMu.Unlock()
+	return p.connectLocked()
+}
+
+// connectLocked is shared with the single, bounded polling-401 recovery.
+// The caller owns connectionMu, but must not hold mu across network calls.
+func (p *Provider) connectLocked() error {
+	p.mu.Lock()
+	p.traceSessionLocked("connect_requested", "")
+	p.mu.Unlock()
 	p.mu.RLock()
 	client := p.client
 	clientCtx := p.clientCtx
@@ -189,6 +208,7 @@ func (p *Provider) Disconnect() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.client != nil {
+		p.traceSessionLocked("disconnect_requested", "")
 		oldClient := p.client
 		// Restore a private copy of the last session snapshot. libgm's retired
 		// client may still finish an in-flight refresh after Disconnect returns;
@@ -198,6 +218,11 @@ func (p *Provider) Disconnect() error {
 			if err := json.Unmarshal(p.authSnapshot, auth); err != nil {
 				return fmt.Errorf("%s: restore session snapshot: %w", providerID, err)
 			}
+			// Cookies can rotate on any HTTP response, not just token refresh
+			// events. Keep the latest ones when retiring the current client.
+			p.auth.CookiesLock.RLock()
+			auth.SetCookies(maps.Clone(p.auth.Cookies))
+			p.auth.CookiesLock.RUnlock()
 			p.auth = auth
 		}
 		// libgm's client owns a long-poll session, acknowledgement timers and
@@ -1391,6 +1416,7 @@ func (p *Provider) StartGoogleAccountPairing(cookieJSON string) (string, error) 
 	p.auth = auth
 	p.authSnapshot = nil
 	p.authFailure = ""
+	p.pollingAuthRetries = 0
 	p.client = client
 	p.clientCtx = clientCtx
 	p.clientCancel = cancelClient
@@ -1398,6 +1424,7 @@ func (p *Provider) StartGoogleAccountPairing(cookieJSON string) (string, error) 
 	p.simSettingsKnown = false
 	p.pairing = pairing
 	p.emoji = emoji
+	p.traceSessionLocked("pairing_started", "")
 	p.mu.Unlock()
 	adopted = true
 	oldClient.Disconnect()
@@ -1457,6 +1484,9 @@ func (p *Provider) CompleteGoogleAccountPairing() error {
 	if err := reconnectedClient.Connect(reconnectedCtx); err != nil {
 		return fmt.Errorf("%s: connect completed Google session: %w", providerID, err)
 	}
+	p.mu.Lock()
+	p.traceSessionLocked("pairing_completed", "")
+	p.mu.Unlock()
 	return nil
 }
 
@@ -1525,6 +1555,7 @@ func (p *Provider) handleLibGMEventFrom(source *libgm.Client, event any) {
 			p.emoji = ""
 		}
 		err := p.saveAuthLocked()
+		p.traceSessionLocked("credentials_updated", "")
 		p.mu.Unlock()
 		if err != nil {
 			log.Printf("[%s] Failed to save session for %s: %v", providerID, p.instance, err)
@@ -1532,6 +1563,15 @@ func (p *Provider) handleLibGMEventFrom(source *libgm.Client, event any) {
 		}
 	case *events.GaiaLoggedOut:
 		p.invalidateSessionFrom(source, "Google Messages session was revoked. Please re-pair your account.")
+	case *events.ListenRecovered:
+		p.mu.Lock()
+		if source == nil || source == p.client {
+			// This event confirms that a new polling request actually opened,
+			// unlike Connect's return (which only starts the polling goroutine).
+			p.pollingAuthRetries = 0
+			p.traceSessionLocked("polling_opened", "")
+		}
+		p.mu.Unlock()
 	case *events.ListenFatalError:
 		p.mu.RLock()
 		current := source == nil || source == p.client
@@ -1542,6 +1582,14 @@ func (p *Provider) handleLibGMEventFrom(source *libgm.Client, event any) {
 		// A fatal listener error is not necessarily a revoked session. Preserve
 		// credentials on unclassified failures so a reconnect can recover.
 		log.Printf("[%s] Listener failed for %s: %v", providerID, p.instance, event.Error)
+		p.mu.Lock()
+		if source == nil || source == p.client {
+			p.traceSessionLocked("listener_failed", sessionErrorSummary(event.Error))
+		}
+		p.mu.Unlock()
+		if isPollingUnauthorized(event.Error) && p.recoverPollingUnauthorized(source) {
+			return
+		}
 		if p.RequiresReauthentication(event.Error) {
 			p.invalidateCredentialsFrom(source, fmt.Sprintf("Google Messages authentication failed. Please sign in again: %v", event.Error), pairingWasRevoked(event.Error))
 		} else {
@@ -1563,6 +1611,11 @@ func (p *Provider) invalidateCredentialsFrom(source *libgm.Client, message strin
 		return
 	}
 	oldClient := p.client
+	if clearPairing {
+		p.traceSessionLocked("invalidating_credentials", "phone_pairing")
+	} else {
+		p.traceSessionLocked("invalidating_credentials", "google_login")
+	}
 	// Match upstream: expired Google cookies do not revoke the phone's
 	// cryptographic pairing, and revoked pairing does not invalidate cookies.
 	// Clone first so retired libgm requests cannot undo this invalidation.
@@ -1585,6 +1638,7 @@ func (p *Provider) invalidateCredentialsFrom(source *libgm.Client, message strin
 	if err := p.saveAuthLocked(); err != nil {
 		log.Printf("[%s] Failed to save invalidated session for %s: %v", providerID, p.instance, err)
 	}
+	p.traceSessionLocked("credentials_invalidated", "")
 	p.newClientLocked()
 	// This can be called from libgm's polling callback. Stop the retired
 	// transport outside that callback so it cannot keep delivering events.

@@ -4,10 +4,29 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"go.mau.fi/mautrix-gmessages/pkg/libgm/events"
 )
+
+func TestGoogleLoginDisablesBrowserBoundSessionsOnlyInLoginProfile(t *testing.T) {
+	features := map[string]bool{}
+	for _, feature := range strings.Split(loginDisabledFeatures, ",") {
+		features[feature] = true
+	}
+	for _, feature := range []string{
+		"DeviceBoundSessions", "DeviceBoundSessionsForRestrictedSites",
+		"EnableBoundSessionCredentials", "site-per-process", "Translate", "BlinkGenPropertyTrees",
+	} {
+		if !features[feature] {
+			t.Errorf("login browser must disable %s", feature)
+		}
+	}
+	if len(googleLoginBrowserOptions()) == 0 {
+		t.Fatal("missing isolated login browser options")
+	}
+}
 
 func TestMessagesLoginReturned(t *testing.T) {
 	for _, tt := range []struct {

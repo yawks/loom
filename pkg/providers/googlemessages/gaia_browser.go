@@ -31,18 +31,31 @@ var cookieURLs = []string{
 	"https://messages.google.com/web/",
 }
 
+// libgm runs outside Chrome and cannot prove possession of a Chrome-bound
+// session key. Upstream explicitly requires DBSC to be disabled when exporting
+// login cookies: https://docs.mau.fi/bridges/go/gmessages/authentication.html
+// This only affects Loom's disposable login profile, never the user's browser.
+// Retain the features disabled by chromedp's defaults when overriding the flag.
+const loginDisabledFeatures = "site-per-process,Translate,BlinkGenPropertyTrees,DeviceBoundSessions,DeviceBoundSessionsForRestrictedSites,EnableBoundSessionCredentials"
+
+func googleLoginBrowserOptions() []chromedp.ExecAllocatorOption {
+	opts := append([]chromedp.ExecAllocatorOption(nil), chromedp.DefaultExecAllocatorOptions[:]...)
+	return append(opts,
+		chromedp.Flag("headless", false),
+		chromedp.Flag("disable-blink-features", "AutomationControlled"),
+		chromedp.Flag("disable-features", loginDisabledFeatures),
+		chromedp.NoFirstRun,
+		chromedp.NoDefaultBrowserCheck,
+	)
+}
+
 // PairViaGoogleBrowser keeps the signed-in browser alive until pairing starts.
 // If Google requests attestation, run upstream's BotGuard script in that same
 // browser identity and retry once with its token and refreshed cookies.
 func PairViaGoogleBrowser(parentCtx context.Context, pair func(string) (string, error)) (string, error) {
 	parentCtx, cancel := context.WithTimeout(parentCtx, browserTimeout)
 	defer cancel()
-	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.Flag("headless", false),
-		chromedp.Flag("disable-blink-features", "AutomationControlled"),
-		chromedp.NoFirstRun,
-		chromedp.NoDefaultBrowserCheck,
-	)
+	opts := googleLoginBrowserOptions()
 
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(parentCtx, opts...)
 	defer cancelAlloc()

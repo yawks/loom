@@ -32,3 +32,9 @@ func pairingWasRevoked(err error) bool {
 		errors.Is(err, libgm.ErrPairingKeysRejected) ||
 		errors.Is(err, libgm.ErrPairingPermissionDenied)
 }
+
+func isPollingUnauthorized(err error) bool {
+	var httpErr events.HTTPError
+	return errors.As(err, &httpErr) && httpErr.Action == "polling" &&
+		httpErr.Resp != nil && httpErr.Resp.StatusCode == http.StatusUnauthorized
+}
