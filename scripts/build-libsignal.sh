@@ -3,7 +3,8 @@ set -eu
 
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 SOURCE_DIR="$ROOT_DIR/build/libsignal-source"
-LIB_DIR="$ROOT_DIR/build/libsignal/lib"
+# Kept outside build/ so that cleaning build outputs does not remove it.
+LIB_DIR="$ROOT_DIR/third_party/libsignal/lib"
 MAUTRIX_SIGNAL_TAG="v0.2608.0"
 
 if ! command -v cargo >/dev/null 2>&1; then

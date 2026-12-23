@@ -11,6 +11,11 @@ dist/
 
 # Build outputs
 build/bin/
+build/libsignal-source/
+
+# Native Signal library (scripts/build-libsignal.sh)
+third_party/libsignal/
+
 build/darwin/
 !build/darwin/
 build/darwin/*

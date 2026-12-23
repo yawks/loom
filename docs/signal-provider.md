@@ -19,7 +19,9 @@ The build requires Rust/Cargo and `protoc`. On macOS, install the latter with
 `brew install protobuf`.
 
 The static library is intentionally excluded from git because it is a large,
-platform-specific build artifact. The script pins `mautrix-signal` to the same
+platform-specific build artifact. It is installed in `third_party/libsignal/lib`,
+outside `build/`, so cleaning build outputs does not remove it. The sources stay
+in `build/libsignal-source` and can be deleted once the library is built. The script pins `mautrix-signal` to the same
 version as `go.mod` so that the Go bindings and Rust ABI stay aligned.
 The Signal provider adds this local directory to CGO's linker search path, so
 Wails binding generation and normal Go commands do not require `LIBRARY_PATH`.
